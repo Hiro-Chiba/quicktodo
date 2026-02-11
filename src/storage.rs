@@ -1,22 +1,25 @@
 use std::fs;
 use std::io;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 use crate::todo::Todo;
 
-pub fn get_storage_path() -> PathBuf {
-    let home = dirs::home_dir().expect("Failed to get home directory");
-    home.join(".tui-todo").join("todos.md")
+pub fn get_storage_path() -> io::Result<PathBuf> {
+    let home = dirs::home_dir()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Home directory not found"))?;
+    Ok(home.join(".tui-todo").join("todos.md"))
 }
 
-pub fn get_modified_time() -> Option<SystemTime> {
-    let path = get_storage_path();
-    fs::metadata(&path).ok()?.modified().ok()
+pub fn get_modified_time() -> io::Result<Option<SystemTime>> {
+    let path = get_storage_path()?;
+    Ok(fs::metadata(&path).ok().and_then(|m| m.modified().ok()))
 }
 
 pub fn load_todos() -> io::Result<Vec<Todo>> {
-    let path = get_storage_path();
+    let path = get_storage_path()?;
 
     if !path.exists() {
         return Ok(Vec::new());
@@ -29,25 +32,29 @@ pub fn load_todos() -> io::Result<Vec<Todo>> {
 
 pub fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     let todos = load_todos()?;
-    let mtime = get_modified_time();
+    let mtime = get_modified_time()?;
     Ok((todos, mtime))
 }
 
 pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
-    let path = get_storage_path();
+    let path = get_storage_path()?;
 
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
+        #[cfg(unix)]
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
     }
 
     let content = to_markdown(todos);
     fs::write(&path, content)?;
+    #[cfg(unix)]
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     Ok(())
 }
 
 pub fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
     save_todos(todos)?;
-    Ok(get_modified_time())
+    Ok(get_modified_time()?)
 }
 
 fn parse_markdown(content: &str) -> Vec<Todo> {

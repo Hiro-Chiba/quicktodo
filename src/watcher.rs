@@ -1,4 +1,6 @@
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -30,6 +32,8 @@ pub fn start_watcher(
         // ディレクトリが存在しない場合は作成
         if !parent.exists() {
             fs::create_dir_all(parent)?;
+            #[cfg(unix)]
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
         }
         debouncer
             .watcher()
