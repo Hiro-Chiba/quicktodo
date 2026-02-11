@@ -1,12 +1,18 @@
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use crate::todo::Todo;
 
 pub fn get_storage_path() -> PathBuf {
     let home = dirs::home_dir().expect("Failed to get home directory");
     home.join(".tui-todo").join("todos.md")
+}
+
+pub fn get_modified_time() -> Option<SystemTime> {
+    let path = get_storage_path();
+    fs::metadata(&path).ok()?.modified().ok()
 }
 
 pub fn load_todos() -> io::Result<Vec<Todo>> {
@@ -21,6 +27,12 @@ pub fn load_todos() -> io::Result<Vec<Todo>> {
     Ok(todos)
 }
 
+pub fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
+    let todos = load_todos()?;
+    let mtime = get_modified_time();
+    Ok((todos, mtime))
+}
+
 pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
     let path = get_storage_path();
 
@@ -31,6 +43,11 @@ pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
     let content = to_markdown(todos);
     fs::write(&path, content)?;
     Ok(())
+}
+
+pub fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
+    save_todos(todos)?;
+    Ok(get_modified_time())
 }
 
 fn parse_markdown(content: &str) -> Vec<Todo> {

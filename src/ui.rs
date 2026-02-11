@@ -2,7 +2,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, Paragraph},
+    widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -22,6 +22,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     draw_todo_list(frame, app, chunks[0]);
     draw_input(frame, app, chunks[1]);
     draw_help(frame, app, chunks[2]);
+
+    if app.conflict_detected {
+        draw_conflict_dialog(frame);
+    }
 }
 
 fn draw_todo_list(frame: &mut Frame, app: &App, area: Rect) {
@@ -90,4 +94,39 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
     let help = Paragraph::new(help_text).style(Style::default().fg(Color::DarkGray));
 
     frame.render_widget(help, area);
+}
+
+fn draw_conflict_dialog(frame: &mut Frame) {
+    let area = frame.area();
+
+    // ダイアログのサイズと位置を計算
+    let dialog_width = 50.min(area.width.saturating_sub(4));
+    let dialog_height = 7;
+    let x = (area.width.saturating_sub(dialog_width)) / 2;
+    let y = (area.height.saturating_sub(dialog_height)) / 2;
+
+    let dialog_area = Rect::new(x, y, dialog_width, dialog_height);
+
+    // 背景をクリア
+    frame.render_widget(Clear, dialog_area);
+
+    let text = vec![
+        Line::from(""),
+        Line::from(Span::styled(
+            "  File modified externally!",
+            Style::default().fg(Color::Yellow),
+        )),
+        Line::from(""),
+        Line::from("  [l] Keep local changes"),
+        Line::from("  [r] Reload from file"),
+    ];
+
+    let dialog = Paragraph::new(text).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Red))
+            .title(" Conflict "),
+    );
+
+    frame.render_widget(dialog, dialog_area);
 }
