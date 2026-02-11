@@ -1,4 +1,5 @@
-use std::io;
+use std::io::{self, Write};
+use std::panic;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -14,7 +15,23 @@ use crate::storage;
 use crate::ui;
 use crate::watcher::{self, WatcherEvent};
 
+/// パニック時にターミナル状態を復元するフックを設定する
+fn install_panic_hook() {
+    let original_hook = panic::take_hook();
+    panic::set_hook(Box::new(move |panic_info| {
+        // ターミナル状態を復元
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen);
+        let _ = io::stdout().flush();
+
+        // 元のパニックハンドラを呼び出してスタックトレースを表示
+        original_hook(panic_info);
+    }));
+}
+
 pub fn run() -> anyhow::Result<()> {
+    install_panic_hook();
+
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -39,7 +56,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
     let _debouncer = watcher::start_watcher(&storage_path, tx)?;
 
     loop {
-        terminal.draw(|f| ui::draw(f, &app))?;
+        terminal.draw(|f| ui::draw(f, &mut app))?;
 
         if event::poll(Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
