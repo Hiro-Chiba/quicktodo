@@ -35,7 +35,11 @@ pub enum Command {
         number: usize,
     },
     /// Delete all tasks
-    Clear,
+    Clear {
+        /// Skip confirmation
+        #[arg(short, long)]
+        force: bool,
+    },
     /// Start MCP server (for Claude Code integration)
     Mcp,
 }
@@ -48,7 +52,7 @@ pub fn run_command(command: Command) -> anyhow::Result<()> {
         Command::List => list_tasks(),
         Command::Done { number } => mark_done(number),
         Command::Delete { number } => delete_task(number),
-        Command::Clear => clear_tasks(),
+        Command::Clear { force } => clear_tasks(force),
         Command::Mcp => unreachable!("Mcp is handled in main.rs"),
     }
 }
@@ -154,13 +158,27 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn clear_tasks() -> anyhow::Result<()> {
+fn clear_tasks(force: bool) -> anyhow::Result<()> {
     let todos = storage::load_todos()?;
     let count = todos.len();
 
     if count == 0 {
         println!("No tasks to clear.");
         return Ok(());
+    }
+
+    // 確認プロンプト（--force でスキップ）
+    if !force {
+        print!("Delete all {} task(s)? [y/N] ", count);
+        std::io::Write::flush(&mut std::io::stdout())?;
+
+        let mut input = String::new();
+        std::io::stdin().read_line(&mut input)?;
+
+        if !input.trim().eq_ignore_ascii_case("y") {
+            println!("Cancelled.");
+            return Ok(());
+        }
     }
 
     storage::save_todos(&[])?;
