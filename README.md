@@ -1,59 +1,61 @@
 # tui-todo
 
-AI連携可能なターミナルタスク管理TUI（Claude Code / Codex対応）
+[日本語](./README.ja.md)
 
-## インストール
+AI-integrated terminal task management TUI (Claude Code / Codex compatible)
+
+## Installation
 
 ```bash
 cargo install --path .
 ```
 
-## 使い方
+## Usage
 
-### TUIモード
+### TUI Mode
 
 ```bash
 tui-todo
 ```
 
-| キー | 動作 |
-|------|------|
-| `j` / `↓` | 下に移動 |
-| `k` / `↑` | 上に移動 |
-| `a` | タスク追加 |
-| `d` | 削除 |
-| `Enter` / `Space` | 完了/未完了切替 |
-| `q` / `Ctrl+C` | 終了 |
+| Key | Action |
+|-----|--------|
+| `j` / `↓` | Move down |
+| `k` / `↑` | Move up |
+| `a` | Add task |
+| `d` | Delete |
+| `Enter` / `Space` | Toggle complete |
+| `q` / `Ctrl+C` | Quit |
 
-### CLIモード
+### CLI Mode
 
 ```bash
-tui-todo add "タスク名"    # 追加
-tui-todo list              # 一覧
-tui-todo done 1            # 完了（番号指定）
-tui-todo delete 1          # 削除（番号指定）
-tui-todo clear             # 全削除（確認あり）
-tui-todo clear -f          # 全削除（確認なし）
-tui-todo init              # ローカル初期化
-tui-todo path              # 保存場所表示
+tui-todo add "task name"   # Add
+tui-todo list              # List
+tui-todo done 1            # Complete (by number)
+tui-todo delete 1          # Delete (by number)
+tui-todo clear             # Clear all (with confirmation)
+tui-todo clear -f          # Clear all (force)
+tui-todo init              # Initialize local
+tui-todo path              # Show save location
 ```
 
-## 保存場所
+## Save Location
 
-- **ローカル優先**: `./.tui-todo/todos.md`（`init`で作成）
-- **グローバル**: `~/.tui-todo/todos.md`（フォールバック）
+- **Local (priority)**: `./.tui-todo/todos.md` (created with `init`)
+- **Global (fallback)**: `~/.tui-todo/todos.md`
 
 ```bash
-# プロジェクトごとに管理する場合
+# For per-project management
 cd ~/my-project
 tui-todo init
 ```
 
-## AI連携（MCP）
+## AI Integration (MCP)
 
 ### Claude Code
 
-プロジェクトルートに `.mcp.json` を作成:
+Create `.mcp.json` in project root:
 
 ```json
 {
@@ -68,13 +70,13 @@ tui-todo init
 
 ### Codex
 
-CLIで追加:
+Add via CLI:
 
 ```bash
 codex mcp add tui-todo -- tui-todo mcp
 ```
 
-または `~/.codex/config.toml` に追記:
+Or add to `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.tui-todo]
@@ -82,26 +84,26 @@ command = "tui-todo"
 args = ["mcp"]
 ```
 
-### MCPツール
+### MCP Tools
 
-| ツール | 説明 |
-|--------|------|
-| `tui_todo_add` | タスク追加 |
-| `tui_todo_list` | 一覧表示 |
-| `tui_todo_toggle` | 完了/未完了切替 |
-| `tui_todo_delete` | 削除 |
-| `tui_todo_clear` | 全削除 |
-| `tui_todo_init` | ローカル初期化 |
+| Tool | Description |
+|------|-------------|
+| `tui_todo_add` | Add task |
+| `tui_todo_list` | List tasks |
+| `tui_todo_toggle` | Toggle complete |
+| `tui_todo_delete` | Delete task |
+| `tui_todo_clear` | Clear all |
+| `tui_todo_init` | Initialize local |
 
-### 使用例
+### Examples
 
 ```
-「バグ修正をタスクに追加して」→ tui_todo_add
-「タスク一覧を見せて」→ tui_todo_list
-「1番を完了にして」→ tui_todo_toggle
-「全部消して」→ tui_todo_clear
+"Add bug fix to tasks" → tui_todo_add
+"Show task list" → tui_todo_list
+"Mark #1 as done" → tui_todo_toggle
+"Clear all tasks" → tui_todo_clear
 ```
 
-## ライセンス
+## License
 
 MIT
