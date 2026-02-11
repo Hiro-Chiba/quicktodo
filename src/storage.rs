@@ -1,3 +1,4 @@
+use std::env;
 use std::fs;
 use std::io;
 #[cfg(unix)]
@@ -7,10 +8,31 @@ use std::time::SystemTime;
 
 use crate::todo::Todo;
 
+/// ストレージパスを取得（ローカル優先、グローバルフォールバック）
+///
+/// 1. カレントディレクトリに `.tui-todo/` があればローカル
+/// 2. なければ `~/.tui-todo/` をグローバルとして使用
 pub fn get_storage_path() -> io::Result<PathBuf> {
+    let local_dir = env::current_dir()?.join(".tui-todo");
+
+    // ローカルディレクトリが存在すればローカルを使用
+    if local_dir.exists() {
+        return Ok(local_dir.join("todos.md"));
+    }
+
+    // グローバルにフォールバック
     let home = dirs::home_dir()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Home directory not found"))?;
     Ok(home.join(".tui-todo").join("todos.md"))
+}
+
+/// ローカルストレージを初期化（カレントディレクトリに .tui-todo/ を作成）
+pub fn init_local() -> io::Result<PathBuf> {
+    let local_dir = env::current_dir()?.join(".tui-todo");
+    fs::create_dir_all(&local_dir)?;
+    #[cfg(unix)]
+    fs::set_permissions(&local_dir, fs::Permissions::from_mode(0o700))?;
+    Ok(local_dir.join("todos.md"))
 }
 
 pub fn get_modified_time() -> io::Result<Option<SystemTime>> {
