@@ -34,6 +34,8 @@ pub enum Command {
         /// Task number (1-indexed)
         number: usize,
     },
+    /// Delete all tasks
+    Clear,
     /// Start MCP server (for Claude Code integration)
     Mcp,
 }
@@ -46,6 +48,7 @@ pub fn run_command(command: Command) -> anyhow::Result<()> {
         Command::List => list_tasks(),
         Command::Done { number } => mark_done(number),
         Command::Delete { number } => delete_task(number),
+        Command::Clear => clear_tasks(),
         Command::Mcp => unreachable!("Mcp is handled in main.rs"),
     }
 }
@@ -148,5 +151,19 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
 
     storage::save_todos(&todos)?;
     println!("Deleted: {}", removed.text);
+    Ok(())
+}
+
+fn clear_tasks() -> anyhow::Result<()> {
+    let todos = storage::load_todos()?;
+    let count = todos.len();
+
+    if count == 0 {
+        println!("No tasks to clear.");
+        return Ok(());
+    }
+
+    storage::save_todos(&[])?;
+    println!("Cleared {} task(s).", count);
     Ok(())
 }
