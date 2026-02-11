@@ -136,14 +136,14 @@ impl App {
     }
 
     fn save(&mut self) {
-        let current_mtime = storage::get_modified_time();
-
         // 競合チェック: ファイルが外部から変更されているか確認
-        if let (Some(last), Some(current)) = (self.last_modified, current_mtime) {
-            if current > last {
-                // 競合検出: 保存せずにフラグを立てる
-                self.conflict_detected = true;
-                return;
+        if let Ok(Some(current)) = storage::get_modified_time() {
+            if let Some(last) = self.last_modified {
+                if current > last {
+                    // 競合検出: 保存せずにフラグを立てる
+                    self.conflict_detected = true;
+                    return;
+                }
             }
         }
 

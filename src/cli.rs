@@ -42,8 +42,18 @@ pub fn run_command(command: Command) -> anyhow::Result<()> {
 }
 
 fn add_task(text: &str) -> anyhow::Result<()> {
-    let mut todos = storage::load_todos()?;
+    let (mut todos, mtime) = storage::load_todos_with_timestamp()?;
     todos.push(Todo::new(text.to_string()));
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                anyhow::bail!("File was modified by another process. Please retry.");
+            }
+        }
+    }
+
     storage::save_todos(&todos)?;
     println!("Added: {}", text);
     Ok(())
@@ -69,7 +79,7 @@ fn mark_done(number: usize) -> anyhow::Result<()> {
         anyhow::bail!("Task number must be >= 1");
     }
 
-    let mut todos = storage::load_todos()?;
+    let (mut todos, mtime) = storage::load_todos_with_timestamp()?;
     let index = number - 1;
 
     if index >= todos.len() {
@@ -77,6 +87,16 @@ fn mark_done(number: usize) -> anyhow::Result<()> {
     }
 
     todos[index].completed = true;
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                anyhow::bail!("File was modified by another process. Please retry.");
+            }
+        }
+    }
+
     storage::save_todos(&todos)?;
     println!("Done: {}", todos[index].text);
     Ok(())
@@ -87,7 +107,7 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
         anyhow::bail!("Task number must be >= 1");
     }
 
-    let mut todos = storage::load_todos()?;
+    let (mut todos, mtime) = storage::load_todos_with_timestamp()?;
     let index = number - 1;
 
     if index >= todos.len() {
@@ -95,6 +115,16 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
     }
 
     let removed = todos.remove(index);
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                anyhow::bail!("File was modified by another process. Please retry.");
+            }
+        }
+    }
+
     storage::save_todos(&todos)?;
     println!("Deleted: {}", removed.text);
     Ok(())
