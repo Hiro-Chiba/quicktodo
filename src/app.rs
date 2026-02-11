@@ -1,3 +1,5 @@
+use std::time::SystemTime;
+
 use crate::storage;
 use crate::todo::Todo;
 
@@ -13,17 +15,21 @@ pub struct App {
     pub input_mode: InputMode,
     pub input_buffer: String,
     pub should_quit: bool,
+    pub last_modified: Option<SystemTime>,
+    pub conflict_detected: bool,
 }
 
 impl App {
     pub fn new() -> Self {
-        let todos = storage::load_todos().unwrap_or_default();
+        let (todos, mtime) = storage::load_todos_with_timestamp().unwrap_or_default();
         Self {
             todos,
             selected: 0,
             input_mode: InputMode::Normal,
             input_buffer: String::new(),
             should_quit: false,
+            last_modified: mtime,
+            conflict_detected: false,
         }
     }
 
@@ -89,9 +95,10 @@ impl App {
     }
 
     pub fn reload(&mut self) {
-        if let Ok(todos) = storage::load_todos() {
+        if let Ok((todos, mtime)) = storage::load_todos_with_timestamp() {
             let old_len = self.todos.len();
             self.todos = todos;
+            self.last_modified = mtime;
 
             if self.selected >= self.todos.len() && !self.todos.is_empty() {
                 self.selected = self.todos.len() - 1;
@@ -105,7 +112,34 @@ impl App {
         }
     }
 
-    fn save(&self) {
-        let _ = storage::save_todos(&self.todos);
+    fn save(&mut self) {
+        let current_mtime = storage::get_modified_time();
+
+        // 競合チェック: ファイルが外部から変更されているか確認
+        if let (Some(last), Some(current)) = (self.last_modified, current_mtime) {
+            if current > last {
+                // 競合検出: 保存せずにフラグを立てる
+                self.conflict_detected = true;
+                return;
+            }
+        }
+
+        if let Ok(mtime) = storage::save_todos_with_timestamp(&self.todos) {
+            self.last_modified = mtime;
+        }
+    }
+
+    pub fn resolve_conflict_keep_local(&mut self) {
+        // ローカル変更を優先して強制保存
+        if let Ok(mtime) = storage::save_todos_with_timestamp(&self.todos) {
+            self.last_modified = mtime;
+        }
+        self.conflict_detected = false;
+    }
+
+    pub fn resolve_conflict_reload(&mut self) {
+        // ファイルから再読み込み（ローカル変更を破棄）
+        self.reload();
+        self.conflict_detected = false;
     }
 }
