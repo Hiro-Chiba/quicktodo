@@ -116,21 +116,18 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
         "tools": [
             {
                 "name": "tui_todo_add",
-                "description": "Add a new task to the todo list",
+                "description": "Add task",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "text": {
-                            "type": "string",
-                            "description": "The task text to add"
-                        }
+                        "text": { "type": "string" }
                     },
                     "required": ["text"]
                 }
             },
             {
                 "name": "tui_todo_list",
-                "description": "List all tasks in the todo list",
+                "description": "List tasks with status",
                 "inputSchema": {
                     "type": "object",
                     "properties": {}
@@ -138,51 +135,29 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
             },
             {
                 "name": "tui_todo_toggle",
-                "description": "Toggle task completion status (mark as done or undone)",
+                "description": "Toggle done/undone",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "number": {
-                            "type": "integer",
-                            "description": "The task number (1-indexed)"
-                        }
+                        "number": { "type": "integer" }
                     },
                     "required": ["number"]
                 }
             },
             {
                 "name": "tui_todo_delete",
-                "description": "Delete a task from the todo list",
+                "description": "Delete task",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "number": {
-                            "type": "integer",
-                            "description": "The task number (1-indexed)"
-                        }
+                        "number": { "type": "integer" }
                     },
                     "required": ["number"]
                 }
             },
             {
                 "name": "tui_todo_init",
-                "description": "Initialize local .tui-todo/ in current directory for project-specific task management",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {}
-                }
-            },
-            {
-                "name": "tui_todo_path",
-                "description": "Show the current storage path (local or global)",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {}
-                }
-            },
-            {
-                "name": "tui_todo_status",
-                "description": "Get todo list status summary (total, completed, pending counts and storage path)",
+                "description": "Init local storage",
                 "inputSchema": {
                     "type": "object",
                     "properties": {}
@@ -205,8 +180,6 @@ fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
         "tui_todo_toggle" => tool_toggle(arguments),
         "tui_todo_delete" => tool_delete(arguments),
         "tui_todo_init" => tool_init(),
-        "tui_todo_path" => tool_path(),
-        "tui_todo_status" => tool_status(),
         _ => Err(format!("Unknown tool: {}", name)),
     };
 
@@ -244,10 +217,19 @@ fn tool_add(arguments: &Value) -> Result<String, String> {
 }
 
 fn tool_list() -> Result<String, String> {
+    let path = storage::get_storage_path().map_err(|e| e.to_string())?;
     let todos = storage::load_todos().map_err(|e| e.to_string())?;
 
+    // Determine if local or global
+    let home_dir = dirs::home_dir().ok_or("Home directory not found")?;
+    let location = if !path.starts_with(&home_dir.join(".tui-todo")) {
+        "local"
+    } else {
+        "global"
+    };
+
     if todos.is_empty() {
-        return Ok("No tasks.".to_string());
+        return Ok(format!("No tasks. [{}]", location));
     }
 
     let mut lines = Vec::new();
@@ -255,6 +237,9 @@ fn tool_list() -> Result<String, String> {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
         lines.push(format!("{}: {} {}", i + 1, checkbox, todo.text));
     }
+
+    let completed = todos.iter().filter(|t| t.completed).count();
+    lines.push(format!("---\n{}/{} done [{}]", completed, todos.len(), location));
 
     Ok(lines.join("\n"))
 }
@@ -309,37 +294,5 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
 
 fn tool_init() -> Result<String, String> {
     let path = storage::init_local().map_err(|e| e.to_string())?;
-    Ok(format!("Initialized: {}", path.display()))
-}
-
-fn tool_path() -> Result<String, String> {
-    let path = storage::get_storage_path().map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
-}
-
-fn tool_status() -> Result<String, String> {
-    let path = storage::get_storage_path().map_err(|e| e.to_string())?;
-    let todos = storage::load_todos().map_err(|e| e.to_string())?;
-
-    let total = todos.len();
-    let completed = todos.iter().filter(|t| t.completed).count();
-    let pending = total - completed;
-
-    // Determine if local or global
-    let home_dir = dirs::home_dir().ok_or("Home directory not found")?;
-    let path_str = path.display().to_string();
-    let location = if path_str.contains(".tui-todo") && !path.starts_with(&home_dir.join(".tui-todo")) {
-        "local"
-    } else {
-        "global"
-    };
-
-    Ok(format!(
-        "Storage: {} ({})\nTasks: {} total, {} completed, {} pending",
-        path.display(),
-        location,
-        total,
-        completed,
-        pending
-    ))
+    Ok(format!("Initialized local: {}", path.display()))
 }
