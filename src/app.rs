@@ -1,5 +1,7 @@
 use std::time::SystemTime;
 
+use ratatui::widgets::ListState;
+
 use crate::storage;
 use crate::todo::Todo;
 
@@ -12,6 +14,7 @@ pub enum InputMode {
 pub struct App {
     pub todos: Vec<Todo>,
     pub selected: usize,
+    pub list_state: ListState,
     pub input_mode: InputMode,
     pub input_buffer: String,
     pub should_quit: bool,
@@ -22,9 +25,14 @@ pub struct App {
 impl App {
     pub fn new() -> Self {
         let (todos, mtime) = storage::load_todos_with_timestamp().unwrap_or_default();
+        let mut list_state = ListState::default();
+        if !todos.is_empty() {
+            list_state.select(Some(0));
+        }
         Self {
             todos,
             selected: 0,
+            list_state,
             input_mode: InputMode::Normal,
             input_buffer: String::new(),
             should_quit: false,
@@ -36,12 +44,14 @@ impl App {
     pub fn move_up(&mut self) {
         if self.selected > 0 {
             self.selected -= 1;
+            self.list_state.select(Some(self.selected));
         }
     }
 
     pub fn move_down(&mut self) {
         if !self.todos.is_empty() && self.selected < self.todos.len() - 1 {
             self.selected += 1;
+            self.list_state.select(Some(self.selected));
         }
     }
 
@@ -57,6 +67,11 @@ impl App {
             self.todos.remove(self.selected);
             if self.selected >= self.todos.len() && self.selected > 0 {
                 self.selected -= 1;
+            }
+            if self.todos.is_empty() {
+                self.list_state.select(None);
+            } else {
+                self.list_state.select(Some(self.selected));
             }
             self.save();
         }
@@ -76,6 +91,8 @@ impl App {
         let text = self.input_buffer.trim().to_string();
         if !text.is_empty() {
             self.todos.push(Todo::new(text));
+            self.selected = self.todos.len() - 1;
+            self.list_state.select(Some(self.selected));
             self.save();
         }
         self.input_mode = InputMode::Normal;
@@ -108,6 +125,12 @@ impl App {
 
             if self.todos.len() > old_len {
                 self.selected = self.todos.len() - 1;
+            }
+
+            if self.todos.is_empty() {
+                self.list_state.select(None);
+            } else {
+                self.list_state.select(Some(self.selected));
             }
         }
     }

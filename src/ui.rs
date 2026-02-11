@@ -9,7 +9,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, InputMode};
 
-pub fn draw(frame: &mut Frame, app: &App) {
+pub fn draw(frame: &mut Frame, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -28,12 +28,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
     }
 }
 
-fn draw_todo_list(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
     let items: Vec<ListItem> = app
         .todos
         .iter()
-        .enumerate()
-        .map(|(i, todo)| {
+        .map(|todo| {
             let checkbox = if todo.completed { "[x]" } else { "[ ]" };
             let style = if todo.completed {
                 Style::default().fg(Color::DarkGray)
@@ -41,23 +40,18 @@ fn draw_todo_list(frame: &mut Frame, app: &App, area: Rect) {
                 Style::default()
             };
 
-            let selected_style = if i == app.selected {
-                style.add_modifier(Modifier::REVERSED)
-            } else {
-                style
-            };
-
             ListItem::new(Line::from(Span::styled(
                 format!("{} {}", checkbox, todo.text),
-                selected_style,
+                style,
             )))
         })
         .collect();
 
     let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).title("Todos"));
+        .block(Block::default().borders(Borders::ALL).title("Todos"))
+        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
 
-    frame.render_widget(list, area);
+    frame.render_stateful_widget(list, area, &mut app.list_state);
 }
 
 fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
