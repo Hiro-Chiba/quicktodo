@@ -1,6 +1,6 @@
 # tui-todo
 
-Claude Code連携可能なターミナルタスク管理TUI
+AI連携可能なターミナルタスク管理TUI（Claude Code / Codex対応）
 
 ## インストール
 
@@ -32,6 +32,8 @@ tui-todo add "タスク名"    # 追加
 tui-todo list              # 一覧
 tui-todo done 1            # 完了（番号指定）
 tui-todo delete 1          # 削除（番号指定）
+tui-todo clear             # 全削除（確認あり）
+tui-todo clear -f          # 全削除（確認なし）
 tui-todo init              # ローカル初期化
 tui-todo path              # 保存場所表示
 ```
@@ -47,11 +49,11 @@ cd ~/my-project
 tui-todo init
 ```
 
-## Claude Code連携（MCP）
+## AI連携（MCP）
 
-### 設定
+### Claude Code
 
-`~/.claude/.mcp.json`:
+プロジェクトルートに `.mcp.json` を作成:
 
 ```json
 {
@@ -64,16 +66,31 @@ tui-todo init
 }
 ```
 
-設定後、Claude Codeを再起動。
+### Codex
 
-### MCPツール（5種）
+CLIで追加:
+
+```bash
+codex mcp add tui-todo -- tui-todo mcp
+```
+
+または `~/.codex/config.toml` に追記:
+
+```toml
+[mcp_servers.tui-todo]
+command = "tui-todo"
+args = ["mcp"]
+```
+
+### MCPツール
 
 | ツール | 説明 |
 |--------|------|
 | `tui_todo_add` | タスク追加 |
-| `tui_todo_list` | 一覧 + ステータス表示 |
+| `tui_todo_list` | 一覧表示 |
 | `tui_todo_toggle` | 完了/未完了切替 |
 | `tui_todo_delete` | 削除 |
+| `tui_todo_clear` | 全削除 |
 | `tui_todo_init` | ローカル初期化 |
 
 ### 使用例
@@ -82,6 +99,7 @@ tui-todo init
 「バグ修正をタスクに追加して」→ tui_todo_add
 「タスク一覧を見せて」→ tui_todo_list
 「1番を完了にして」→ tui_todo_toggle
+「全部消して」→ tui_todo_clear
 ```
 
 ## ライセンス
