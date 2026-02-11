@@ -109,7 +109,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Char('k') | KeyCode::Up => app.move_up(),
             KeyCode::Char('a') => app.start_adding(),
             KeyCode::Char('d') => app.delete_selected(),
-            KeyCode::Enter | KeyCode::Char(' ') => app.toggle_selected(),
+            KeyCode::Enter => app.toggle_selected(),
             _ => {}
         },
         InputMode::Adding => match code {

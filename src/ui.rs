@@ -86,7 +86,7 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
     let help_text = match app.input_mode {
-        InputMode::Normal => "j/↓: Down | k/↑: Up | a: Add | d: Delete | Enter/Space: Toggle | q: Quit",
+        InputMode::Normal => "j/↓: Down | k/↑: Up | a: Add | d: Delete | Enter: Toggle | q: Quit",
         InputMode::Adding => "Enter: Confirm | Esc: Cancel",
     };
 
