@@ -162,6 +162,14 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                     "type": "object",
                     "properties": {}
                 }
+            },
+            {
+                "name": "tui_todo_clear",
+                "description": "Delete all tasks",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {}
+                }
             }
         ]
     }))
@@ -180,6 +188,7 @@ fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
         "tui_todo_toggle" => tool_toggle(arguments),
         "tui_todo_delete" => tool_delete(arguments),
         "tui_todo_init" => tool_init(),
+        "tui_todo_clear" => tool_clear(),
         _ => Err(format!("Unknown tool: {}", name)),
     };
 
@@ -295,4 +304,16 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
 fn tool_init() -> Result<String, String> {
     let path = storage::init_local().map_err(|e| e.to_string())?;
     Ok(format!("Initialized local: {}", path.display()))
+}
+
+fn tool_clear() -> Result<String, String> {
+    let todos = storage::load_todos().map_err(|e| e.to_string())?;
+    let count = todos.len();
+
+    if count == 0 {
+        return Ok("No tasks to clear.".to_string());
+    }
+
+    storage::save_todos(&[]).map_err(|e| e.to_string())?;
+    Ok(format!("Cleared {} task(s).", count))
 }
