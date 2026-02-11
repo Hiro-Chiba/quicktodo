@@ -34,6 +34,8 @@ pub enum Command {
         /// Task number (1-indexed)
         number: usize,
     },
+    /// Start MCP server (for Claude Code integration)
+    Mcp,
 }
 
 pub fn run_command(command: Command) -> anyhow::Result<()> {
@@ -44,6 +46,7 @@ pub fn run_command(command: Command) -> anyhow::Result<()> {
         Command::List => list_tasks(),
         Command::Done { number } => mark_done(number),
         Command::Delete { number } => delete_task(number),
+        Command::Mcp => unreachable!("Mcp is handled in main.rs"),
     }
 }
 
