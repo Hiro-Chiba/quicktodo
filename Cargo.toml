@@ -2,6 +2,11 @@
 name = "tui-todo"
 version = "0.1.0"
 edition = "2021"
+description = "AI-integrated terminal task management TUI"
+license = "MIT"
+repository = "https://github.com/Hiro-Chiba/tui-todo"
+keywords = ["tui", "todo", "cli", "mcp", "terminal"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 ratatui = "0.28"
