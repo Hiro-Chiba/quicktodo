@@ -1,10 +1,10 @@
 use std::io::{self, Write};
 use std::panic;
-use std::sync::mpsc;
+use std::sync::{mpsc, Once};
 use std::time::Duration;
 
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEventKind},
+    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -15,18 +15,23 @@ use crate::storage;
 use crate::ui;
 use crate::watcher::{self, WatcherEvent};
 
+/// パニックフックが既にインストールされたかどうかを追跡
+static PANIC_HOOK_INSTALLED: Once = Once::new();
+
 /// パニック時にターミナル状態を復元するフックを設定する
 fn install_panic_hook() {
-    let original_hook = panic::take_hook();
-    panic::set_hook(Box::new(move |panic_info| {
-        // ターミナル状態を復元
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen);
-        let _ = io::stdout().flush();
+    PANIC_HOOK_INSTALLED.call_once(|| {
+        let original_hook = panic::take_hook();
+        panic::set_hook(Box::new(move |panic_info| {
+            // ターミナル状態を復元
+            let _ = disable_raw_mode();
+            let _ = execute!(io::stdout(), LeaveAlternateScreen);
+            let _ = io::stdout().flush();
 
-        // 元のパニックハンドラを呼び出してスタックトレースを表示
-        original_hook(panic_info);
-    }));
+            // 元のパニックハンドラを呼び出してスタックトレースを表示
+            original_hook(panic_info);
+        }));
+    });
 }
 
 pub fn run() -> anyhow::Result<()> {
@@ -61,7 +66,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
         if event::poll(Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == KeyEventKind::Press {
-                    handle_key(&mut app, key.code);
+                    handle_key(&mut app, &key);
                 }
             }
         }
@@ -78,7 +83,15 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
     Ok(())
 }
 
-fn handle_key(app: &mut App, code: KeyCode) {
+fn handle_key(app: &mut App, key: &KeyEvent) {
+    // Ctrl+C で正常終了（どのモードでも有効）
+    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        app.quit();
+        return;
+    }
+
+    let code = key.code;
+
     // 競合ダイアログが表示されている場合は専用の入力処理
     if app.conflict_detected {
         match code {
