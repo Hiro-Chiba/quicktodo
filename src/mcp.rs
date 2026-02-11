@@ -176,6 +176,18 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                     "type": "object",
                     "properties": {}
                 }
+            },
+            {
+                "name": "tui_todo_edit",
+                "description": "Edit task text",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "number": { "type": "integer" },
+                        "text": { "type": "string" }
+                    },
+                    "required": ["number", "text"]
+                }
             }
         ]
     }))
@@ -195,6 +207,7 @@ fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
         "tui_todo_delete" => tool_delete(arguments),
         "tui_todo_init" => tool_init(),
         "tui_todo_clear" => tool_clear(),
+        "tui_todo_edit" => tool_edit(arguments),
         _ => Err(format!("Unknown tool: {}", name)),
     };
 
@@ -361,4 +374,41 @@ fn tool_clear() -> Result<String, String> {
 
     storage::save_todos(&[]).map_err(|e| e.to_string())?;
     Ok(format!("Cleared {} task(s).", count))
+}
+
+fn tool_edit(arguments: &Value) -> Result<String, String> {
+    let number = arguments.get("number")
+        .and_then(|v| v.as_u64())
+        .ok_or("Missing 'number' argument")? as usize;
+
+    let text = arguments.get("text")
+        .and_then(|v| v.as_str())
+        .ok_or("Missing 'text' argument")?;
+
+    if number == 0 {
+        return Err("Task number must be >= 1".to_string());
+    }
+
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
+    let index = number - 1;
+
+    if index >= todos.len() {
+        return Err(format!("Task {} not found (total: {})", number, todos.len()));
+    }
+
+    let old_text = todos[index].text.clone();
+    todos[index].text = text.to_string();
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
+    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+
+    Ok(format!("Edited: \"{}\" -> \"{}\"", old_text, text))
 }
