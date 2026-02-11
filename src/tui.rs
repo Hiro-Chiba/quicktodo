@@ -56,7 +56,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
     let mut app = App::new();
 
     let (tx, rx) = mpsc::channel();
-    let storage_path = storage::get_storage_path();
+    let storage_path = storage::get_storage_path()?;
 
     let _debouncer = watcher::start_watcher(&storage_path, tx)?;
 
