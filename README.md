@@ -66,11 +66,22 @@ tui-todo init
 
 設定後、Claude Codeを再起動。
 
+### MCPツール（5種）
+
+| ツール | 説明 |
+|--------|------|
+| `tui_todo_add` | タスク追加 |
+| `tui_todo_list` | 一覧 + ステータス表示 |
+| `tui_todo_toggle` | 完了/未完了切替 |
+| `tui_todo_delete` | 削除 |
+| `tui_todo_init` | ローカル初期化 |
+
 ### 使用例
 
 ```
-「バグ修正をタスクに追加して」→ 自動でtui_todo_addが呼ばれる
-「タスク一覧を見せて」→ tui_todo_listが呼ばれる
+「バグ修正をタスクに追加して」→ tui_todo_add
+「タスク一覧を見せて」→ tui_todo_list
+「1番を完了にして」→ tui_todo_toggle
 ```
 
 ## ライセンス
