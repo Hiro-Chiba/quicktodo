@@ -137,8 +137,8 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                 }
             },
             {
-                "name": "tui_todo_done",
-                "description": "Mark a task as completed",
+                "name": "tui_todo_toggle",
+                "description": "Toggle task completion status (mark as done or undone)",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -179,6 +179,14 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                     "type": "object",
                     "properties": {}
                 }
+            },
+            {
+                "name": "tui_todo_status",
+                "description": "Get todo list status summary (total, completed, pending counts and storage path)",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {}
+                }
             }
         ]
     }))
@@ -194,10 +202,11 @@ fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
     let result = match name {
         "tui_todo_add" => tool_add(arguments),
         "tui_todo_list" => tool_list(),
-        "tui_todo_done" => tool_done(arguments),
+        "tui_todo_toggle" => tool_toggle(arguments),
         "tui_todo_delete" => tool_delete(arguments),
         "tui_todo_init" => tool_init(),
         "tui_todo_path" => tool_path(),
+        "tui_todo_status" => tool_status(),
         _ => Err(format!("Unknown tool: {}", name)),
     };
 
@@ -250,7 +259,7 @@ fn tool_list() -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
-fn tool_done(arguments: &Value) -> Result<String, String> {
+fn tool_toggle(arguments: &Value) -> Result<String, String> {
     let number = arguments.get("number")
         .and_then(|v| v.as_u64())
         .ok_or("Missing 'number' argument")? as usize;
@@ -266,10 +275,14 @@ fn tool_done(arguments: &Value) -> Result<String, String> {
         return Err(format!("Task {} not found (total: {})", number, todos.len()));
     }
 
-    todos[index].completed = true;
+    todos[index].completed = !todos[index].completed;
     storage::save_todos(&todos).map_err(|e| e.to_string())?;
 
-    Ok(format!("Completed: {}", todos[index].text))
+    if todos[index].completed {
+        Ok(format!("Completed: {}", todos[index].text))
+    } else {
+        Ok(format!("Uncompleted: {}", todos[index].text))
+    }
 }
 
 fn tool_delete(arguments: &Value) -> Result<String, String> {
@@ -302,4 +315,31 @@ fn tool_init() -> Result<String, String> {
 fn tool_path() -> Result<String, String> {
     let path = storage::get_storage_path().map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
+}
+
+fn tool_status() -> Result<String, String> {
+    let path = storage::get_storage_path().map_err(|e| e.to_string())?;
+    let todos = storage::load_todos().map_err(|e| e.to_string())?;
+
+    let total = todos.len();
+    let completed = todos.iter().filter(|t| t.completed).count();
+    let pending = total - completed;
+
+    // Determine if local or global
+    let home_dir = dirs::home_dir().ok_or("Home directory not found")?;
+    let path_str = path.display().to_string();
+    let location = if path_str.contains(".tui-todo") && !path.starts_with(&home_dir.join(".tui-todo")) {
+        "local"
+    } else {
+        "global"
+    };
+
+    Ok(format!(
+        "Storage: {} ({})\nTasks: {} total, {} completed, {} pending",
+        path.display(),
+        location,
+        total,
+        completed,
+        pending
+    ))
 }
