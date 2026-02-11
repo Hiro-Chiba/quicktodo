@@ -51,7 +51,7 @@ tui-todo init
 
 ### 設定
 
-`~/.claude/claude_desktop_config.json`:
+`~/.claude/.mcp.json`:
 
 ```json
 {
