@@ -47,8 +47,12 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
         })
         .collect();
 
+    let completed = app.todos.iter().filter(|t| t.completed).count();
+    let total = app.todos.len();
+    let title = format!("Todos [{}/{}]", completed, total);
+
     let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).title("Todos"))
+        .block(Block::default().borders(Borders::ALL).title(title))
         .highlight_style(Style::default().bg(Color::DarkGray).fg(Color::White))
         .highlight_symbol("> ");
 
