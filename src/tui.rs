@@ -62,6 +62,16 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
 }
 
 fn handle_key(app: &mut App, code: KeyCode) {
+    // 競合ダイアログが表示されている場合は専用の入力処理
+    if app.conflict_detected {
+        match code {
+            KeyCode::Char('l') => app.resolve_conflict_keep_local(),
+            KeyCode::Char('r') => app.resolve_conflict_reload(),
+            _ => {}
+        }
+        return;
+    }
+
     match app.input_mode {
         InputMode::Normal => match code {
             KeyCode::Char('q') => app.quit(),
