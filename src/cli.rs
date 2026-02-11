@@ -13,6 +13,10 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Initialize local .tui-todo/ in current directory
+    Init,
+    /// Show current storage path
+    Path,
     /// Add a new task
     Add {
         /// Task text
@@ -34,11 +38,25 @@ pub enum Command {
 
 pub fn run_command(command: Command) -> anyhow::Result<()> {
     match command {
+        Command::Init => init_local(),
+        Command::Path => show_path(),
         Command::Add { text } => add_task(&text),
         Command::List => list_tasks(),
         Command::Done { number } => mark_done(number),
         Command::Delete { number } => delete_task(number),
     }
+}
+
+fn init_local() -> anyhow::Result<()> {
+    let path = storage::init_local()?;
+    println!("Initialized: {}", path.display());
+    Ok(())
+}
+
+fn show_path() -> anyhow::Result<()> {
+    let path = storage::get_storage_path()?;
+    println!("{}", path.display());
+    Ok(())
 }
 
 fn add_task(text: &str) -> anyhow::Result<()> {
