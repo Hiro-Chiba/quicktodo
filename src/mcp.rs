@@ -47,7 +47,7 @@ pub fn run() -> anyhow::Result<()> {
 
         let response = match serde_json::from_str::<JsonRpcRequest>(&line) {
             Ok(request) => handle_request(request),
-            Err(e) => JsonRpcResponse {
+            Err(e) => Some(JsonRpcResponse {
                 jsonrpc: "2.0".to_string(),
                 id: Value::Null,
                 result: None,
@@ -55,34 +55,40 @@ pub fn run() -> anyhow::Result<()> {
                     code: -32700,
                     message: format!("Parse error: {}", e),
                 }),
-            },
+            }),
         };
 
-        let response_json = serde_json::to_string(&response)?;
-        writeln!(stdout, "{}", response_json)?;
-        stdout.flush()?;
+        // 通知（idなし）の場合はレスポンスを返さない
+        if let Some(response) = response {
+            let response_json = serde_json::to_string(&response)?;
+            writeln!(stdout, "{}", response_json)?;
+            stdout.flush()?;
+        }
     }
 
     Ok(())
 }
 
-fn handle_request(request: JsonRpcRequest) -> JsonRpcResponse {
+fn handle_request(request: JsonRpcRequest) -> Option<JsonRpcResponse> {
+    // 通知（idなし）かリクエスト（idあり）かを判定
+    let is_notification = request.id.is_none();
     let id = request.id.unwrap_or(Value::Null);
 
+    // 通知の処理（レスポンス不要）
+    if is_notification {
+        // notifications/* や unknown な通知は無視（エラーを返さない）
+        return None;
+    }
+
+    // リクエストの処理（レスポンス必要）
     let result = match request.method.as_str() {
         "initialize" => handle_initialize(),
         "tools/list" => handle_tools_list(),
         "tools/call" => handle_tools_call(&request.params),
-        "notifications/initialized" => return JsonRpcResponse {
-            jsonrpc: "2.0".to_string(),
-            id,
-            result: Some(Value::Null),
-            error: None,
-        },
         _ => Err((-32601, format!("Method not found: {}", request.method))),
     };
 
-    match result {
+    Some(match result {
         Ok(value) => JsonRpcResponse {
             jsonrpc: "2.0".to_string(),
             id,
@@ -95,7 +101,7 @@ fn handle_request(request: JsonRpcRequest) -> JsonRpcResponse {
             result: None,
             error: Some(JsonRpcError { code, message }),
         },
-    }
+    })
 }
 
 fn handle_initialize() -> Result<Value, (i32, String)> {
@@ -218,8 +224,18 @@ fn tool_add(arguments: &Value) -> Result<String, String> {
         .and_then(|v| v.as_str())
         .ok_or("Missing 'text' argument")?;
 
-    let mut todos = storage::load_todos().map_err(|e| e.to_string())?;
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
     todos.push(Todo::new(text.to_string()));
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
     storage::save_todos(&todos).map_err(|e| e.to_string())?;
 
     Ok(format!("Added task: {}", text))
@@ -262,7 +278,7 @@ fn tool_toggle(arguments: &Value) -> Result<String, String> {
         return Err("Task number must be >= 1".to_string());
     }
 
-    let mut todos = storage::load_todos().map_err(|e| e.to_string())?;
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
     let index = number - 1;
 
     if index >= todos.len() {
@@ -270,6 +286,16 @@ fn tool_toggle(arguments: &Value) -> Result<String, String> {
     }
 
     todos[index].completed = !todos[index].completed;
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
     storage::save_todos(&todos).map_err(|e| e.to_string())?;
 
     if todos[index].completed {
@@ -288,7 +314,7 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
         return Err("Task number must be >= 1".to_string());
     }
 
-    let mut todos = storage::load_todos().map_err(|e| e.to_string())?;
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
     let index = number - 1;
 
     if index >= todos.len() {
@@ -296,6 +322,16 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
     }
 
     let removed = todos.remove(index);
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
     storage::save_todos(&todos).map_err(|e| e.to_string())?;
 
     Ok(format!("Deleted: {}", removed.text))
@@ -307,11 +343,20 @@ fn tool_init() -> Result<String, String> {
 }
 
 fn tool_clear() -> Result<String, String> {
-    let todos = storage::load_todos().map_err(|e| e.to_string())?;
+    let (todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
     let count = todos.len();
 
     if count == 0 {
         return Ok("No tasks to clear.".to_string());
+    }
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
     }
 
     storage::save_todos(&[]).map_err(|e| e.to_string())?;
