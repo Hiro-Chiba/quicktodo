@@ -13,11 +13,14 @@
 - 公開向けドキュメント（`CONTRIBUTING.md`, `docs/RELEASE_GUIDE.md`）
 - `storage` / `cli` の最小自動テスト
 - ミニマル方針ドキュメント（`MINIMAL_POLICY.md`, `MINIMAL_POLICY_ja.md`）
+- Cargo と GitHub Actions の Dependabot 設定
 
 ### 変更
 - Cargo 公開メタデータを強化（`authors`, `homepage`, `documentation`, `readme`）
 - README（英日）に開発・リリース情報を追記
 - CONTRIBUTING（英日）に最小スコープ運用ルールを明記
+- CIを拡張（OS/Rustマトリクス build+test、docチェック、security audit）
+- `Cargo.toml` に `rust-version = "1.90.0"` を追加
 
 ## [0.1.0] - 2026-02-13
 

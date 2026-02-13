@@ -13,11 +13,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Public release docs: `CONTRIBUTING.md`, `docs/RELEASE_GUIDE.md`
 - Initial automated tests for storage parsing/serialization and CLI guards
 - Minimal scope policy docs: `MINIMAL_POLICY.md`, `MINIMAL_POLICY_ja.md`
+- Dependabot config for Cargo and GitHub Actions updates
 
 ### Changed
 - Cargo package metadata improved (`authors`, `homepage`, `documentation`, `readme`)
 - README (English/Japanese) updated with development and release information
 - CONTRIBUTING (English/Japanese) now explicitly enforces minimal-scope contribution rules
+- CI expanded with OS/Rust matrix build+test, docs check, and security audit
+- `rust-version` set to `1.90.0` in `Cargo.toml`
 
 ## [0.1.0] - 2026-02-13
 
