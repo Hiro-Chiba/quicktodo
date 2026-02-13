@@ -185,3 +185,20 @@ fn clear_tasks(force: bool) -> anyhow::Result<()> {
     println!("Cleared {} task(s).", count);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn done_rejects_zero_index() {
+        let result = run_command(Command::Done { number: 0 });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn delete_rejects_zero_index() {
+        let result = run_command(Command::Delete { number: 0 });
+        assert!(result.is_err());
+    }
+}

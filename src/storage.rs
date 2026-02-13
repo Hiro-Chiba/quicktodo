@@ -76,7 +76,7 @@ pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
 
 pub fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
     save_todos(todos)?;
-    Ok(get_modified_time()?)
+    get_modified_time()
 }
 
 fn parse_markdown(content: &str) -> Vec<Todo> {
@@ -85,16 +85,17 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
     for line in content.lines() {
         let trimmed = line.trim();
 
-        if trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
-            let text = trimmed[6..].to_string();
+        if let Some(text) = trimmed
+            .strip_prefix("- [x] ")
+            .or_else(|| trimmed.strip_prefix("- [X] "))
+        {
             todos.push(Todo {
-                text,
+                text: text.to_string(),
                 completed: true,
             });
-        } else if trimmed.starts_with("- [ ] ") {
-            let text = trimmed[6..].to_string();
+        } else if let Some(text) = trimmed.strip_prefix("- [ ] ") {
             todos.push(Todo {
-                text,
+                text: text.to_string(),
                 completed: false,
             });
         }
@@ -115,4 +116,54 @@ fn to_markdown(todos: &[Todo]) -> String {
 
     lines.push(String::new());
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_markdown_reads_checkboxes_only() {
+        let content = "\
+# Todos
+
+- [ ] write docs
+- [x] release prep
+not-a-task line
+- [X] uppercase done
+";
+
+        let todos = parse_markdown(content);
+
+        assert_eq!(todos.len(), 3);
+        assert_eq!(todos[0].text, "write docs");
+        assert!(!todos[0].completed);
+        assert_eq!(todos[1].text, "release prep");
+        assert!(todos[1].completed);
+        assert_eq!(todos[2].text, "uppercase done");
+        assert!(todos[2].completed);
+    }
+
+    #[test]
+    fn markdown_roundtrip_preserves_order_and_state() {
+        let original = vec![
+            Todo {
+                text: "task one".to_string(),
+                completed: false,
+            },
+            Todo {
+                text: "task two".to_string(),
+                completed: true,
+            },
+        ];
+
+        let markdown = to_markdown(&original);
+        let parsed = parse_markdown(&markdown);
+
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].text, "task one");
+        assert!(!parsed[0].completed);
+        assert_eq!(parsed[1].text, "task two");
+        assert!(parsed[1].completed);
+    }
 }

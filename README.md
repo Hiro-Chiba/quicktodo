@@ -1,10 +1,21 @@
 # tui-todo
 
+[![CI](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 [日本語](./README.ja.md)
 
 AI-integrated terminal task management TUI (Claude Code / Codex compatible)
 
 ## Installation
+
+From crates.io:
+
+```bash
+cargo install tui-todo
+```
+
+From source:
 
 ```bash
 cargo install --path .
@@ -94,6 +105,7 @@ args = ["mcp"]
 | `tui_todo_delete` | Delete task |
 | `tui_todo_clear` | Clear all |
 | `tui_todo_init` | Initialize local |
+| `tui_todo_edit` | Edit task text |
 
 ### Examples
 
@@ -103,6 +115,20 @@ args = ["mcp"]
 "Mark #1 as done" → tui_todo_toggle
 "Clear all tasks" → tui_todo_clear
 ```
+
+## Development
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+```
+
+## Release
+
+- [Release Guide](docs/RELEASE_GUIDE.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## License
 
