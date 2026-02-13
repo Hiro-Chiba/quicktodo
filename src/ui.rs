@@ -95,9 +95,8 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    let help_text = select_help_text(app.input_mode, app.conflict_detected, area.width);
-
-    let help = Paragraph::new(help_text).style(Style::default().fg(Color::Gray));
+    let help_line = build_help_line(app.input_mode, app.conflict_detected, area.width);
+    let help = Paragraph::new(help_line);
 
     frame.render_widget(help, area);
 }
@@ -184,39 +183,194 @@ fn take_suffix_by_width(text: &str, max_width: usize) -> String {
     buf.into_iter().rev().collect()
 }
 
-fn select_help_text(mode: InputMode, conflict: bool, width: u16) -> &'static str {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HelpContext {
+    Normal,
+    Adding,
+    Conflict,
+}
+
+#[derive(Clone, Copy)]
+struct HelpChip {
+    key: &'static str,
+    label: &'static str,
+}
+
+fn help_context(mode: InputMode, conflict: bool) -> HelpContext {
     if conflict {
-        if width >= 52 {
-            "[CONFLICT] l: Keep local | r/Esc: Reload | q: Quit"
-        } else if width >= 34 {
-            "[CONFLICT] l:keep | r/Esc:reload | q:quit"
-        } else {
-            "[C] l/r q"
-        }
+        HelpContext::Conflict
     } else {
         match mode {
-            InputMode::Normal => {
-                if width >= 80 {
-                    "[NORMAL] a: Add | d: Delete | !: Mark | Enter: Toggle | q: Quit"
-                } else if width >= 54 {
-                    "[NORMAL] a: Add | d: Del | !: Mark | Enter: Toggle | q: Quit"
-                } else if width >= 34 {
-                    "[N] a add | d del | ! mark | Enter | q"
-                } else {
-                    "[N] a d ! Enter q"
-                }
-            }
-            InputMode::Adding => {
-                if width >= 44 {
-                    "[ADDING] Enter: Confirm | Esc: Cancel"
-                } else if width >= 28 {
-                    "[A] Enter: Confirm | Esc: Cancel"
-                } else {
-                    "[A] Enter/Esc"
-                }
-            }
+            InputMode::Normal => HelpContext::Normal,
+            InputMode::Adding => HelpContext::Adding,
         }
     }
+}
+
+fn base_help_chips(context: HelpContext) -> Vec<HelpChip> {
+    match context {
+        HelpContext::Normal => vec![
+            HelpChip {
+                key: "a",
+                label: "Add",
+            },
+            HelpChip {
+                key: "d",
+                label: "Del",
+            },
+            HelpChip {
+                key: "Enter",
+                label: "Toggle",
+            },
+            HelpChip {
+                key: "q",
+                label: "Quit",
+            },
+            HelpChip {
+                key: "!",
+                label: "Mark",
+            },
+        ],
+        HelpContext::Adding => vec![
+            HelpChip {
+                key: "Enter",
+                label: "Confirm",
+            },
+            HelpChip {
+                key: "Esc",
+                label: "Cancel",
+            },
+        ],
+        HelpContext::Conflict => vec![
+            HelpChip {
+                key: "l",
+                label: "Keep",
+            },
+            HelpChip {
+                key: "r",
+                label: "Reload",
+            },
+            HelpChip {
+                key: "Esc",
+                label: "Reload",
+            },
+            HelpChip {
+                key: "q",
+                label: "Quit",
+            },
+        ],
+    }
+}
+
+fn fallback_help_text(context: HelpContext) -> &'static str {
+    match context {
+        HelpContext::Normal => "[N] a d Enter q",
+        HelpContext::Adding => "[A] Enter Esc",
+        HelpContext::Conflict => "[C] l r Esc q",
+    }
+}
+
+fn context_badge(context: HelpContext) -> (&'static str, Color) {
+    match context {
+        HelpContext::Normal => ("N", Color::Gray),
+        HelpContext::Adding => ("A", Color::Yellow),
+        HelpContext::Conflict => ("C", Color::Yellow),
+    }
+}
+
+fn build_help_line(mode: InputMode, conflict: bool, width: u16) -> Line<'static> {
+    if width == 0 {
+        return Line::default();
+    }
+
+    let context = help_context(mode, conflict);
+    let (badge, badge_color) = context_badge(context);
+    let mut chips = base_help_chips(context);
+
+    let mut line = render_help_line(badge, badge_color, &chips, true);
+    if line_width(&line) <= width as usize {
+        return line;
+    }
+
+    if context == HelpContext::Normal {
+        chips.retain(|chip| chip.key != "!");
+        line = render_help_line(badge, badge_color, &chips, true);
+        if line_width(&line) <= width as usize {
+            return line;
+        }
+    }
+
+    line = render_help_line(badge, badge_color, &chips, false);
+    if line_width(&line) <= width as usize {
+        return line;
+    }
+
+    while chips.len() > 1 {
+        chips.pop();
+        line = render_help_line(badge, badge_color, &chips, false);
+        if line_width(&line) <= width as usize {
+            return line;
+        }
+    }
+
+    let fallback = truncate_middle(fallback_help_text(context), width);
+    Line::from(Span::styled(fallback, Style::default().fg(Color::Gray)))
+}
+
+fn render_help_line(
+    badge: &'static str,
+    badge_color: Color,
+    chips: &[HelpChip],
+    with_labels: bool,
+) -> Line<'static> {
+    let mut spans = Vec::new();
+    spans.extend(render_chip(
+        badge,
+        "",
+        false,
+        Style::default().fg(Color::Gray),
+        Style::default().fg(badge_color),
+    ));
+
+    for chip in chips {
+        spans.push(Span::raw(" "));
+        spans.extend(render_chip(
+            chip.key,
+            chip.label,
+            with_labels,
+            Style::default().fg(Color::Gray),
+            Style::default().fg(Color::Cyan),
+        ));
+    }
+
+    Line::from(spans)
+}
+
+fn render_chip(
+    key: &'static str,
+    label: &'static str,
+    with_label: bool,
+    bracket_style: Style,
+    key_style: Style,
+) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    spans.push(Span::styled("[", bracket_style));
+    spans.push(Span::styled(key.to_string(), key_style));
+    if with_label && !label.is_empty() {
+        spans.push(Span::styled(
+            format!(" {}", label),
+            Style::default().fg(Color::Gray),
+        ));
+    }
+    spans.push(Span::styled("]", bracket_style));
+    spans
+}
+
+fn line_width(line: &Line) -> usize {
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref().width())
+        .sum()
 }
 
 fn draw_conflict_dialog(frame: &mut Frame) {
@@ -319,6 +473,13 @@ mod tests {
         }
     }
 
+    fn line_text(line: &Line) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>()
+    }
+
     #[test]
     fn truncate_middle_keeps_both_ends() {
         let text = truncate_middle("abcdefghijklmnopqrstuvwxyz", 12);
@@ -338,24 +499,37 @@ mod tests {
     }
 
     #[test]
-    fn help_text_compacts_normal_mode_on_small_width() {
-        let text = select_help_text(InputMode::Normal, false, 30);
-        assert_eq!(text, "[N] a d ! Enter q");
+    fn help_line_compacts_normal_mode_on_small_width() {
+        let line = build_help_line(InputMode::Normal, false, 30);
+        let text = line_text(&line);
+        assert_eq!(text, "[N] [a] [d] [Enter] [q]");
     }
 
     #[test]
-    fn help_text_shows_conflict_short_form_on_small_width() {
-        let text = select_help_text(InputMode::Normal, true, 24);
-        assert_eq!(text, "[C] l/r q");
+    fn help_line_compacts_conflict_mode_on_small_width() {
+        let line = build_help_line(InputMode::Normal, true, 24);
+        let text = line_text(&line);
+        assert_eq!(text, "[C] [l] [r] [Esc] [q]");
     }
 
     #[test]
-    fn help_text_shows_full_form_on_wide_width() {
-        let text = select_help_text(InputMode::Normal, false, 100);
-        assert!(text.contains("[NORMAL]"));
-        assert!(text.contains("Enter: Toggle"));
+    fn help_line_shows_chip_style_on_wide_width() {
+        let line = build_help_line(InputMode::Normal, false, 100);
+        let text = line_text(&line);
+        assert!(text.contains("[N]"));
+        assert!(text.contains("[a Add]"));
+        assert!(text.contains("[Enter Toggle]"));
+        assert!(text.contains("[q Quit]"));
+        assert!(text.contains("[! Mark]"));
         assert!(!text.contains("j/"));
-        assert!(!text.contains("k/"));
+    }
+
+    #[test]
+    fn help_line_switches_layout_between_wide_and_narrow_width() {
+        let wide = line_text(&build_help_line(InputMode::Normal, false, 52));
+        let narrow = line_text(&build_help_line(InputMode::Normal, false, 30));
+        assert!(wide.contains("[a Add]"));
+        assert!(narrow.contains("[a]"));
     }
 
     #[test]
