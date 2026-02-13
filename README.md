@@ -40,9 +40,11 @@ tui-todo
 | `k` / `↑` | Move up |
 | `a` | Add task |
 | `d` | Delete |
-| `!` | Toggle important (red) |
+| `!` | Toggle important (red for active, muted when completed) |
 | `Enter` | Toggle complete |
 | `q` / `Ctrl+C` | Quit |
+
+Visual rule: completed tasks always stay dim (including `!` tasks), and selecting a row does not override that row color.
 
 ### CLI Mode
 
