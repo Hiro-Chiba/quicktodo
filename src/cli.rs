@@ -159,7 +159,7 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
 }
 
 fn clear_tasks(force: bool) -> anyhow::Result<()> {
-    let todos = storage::load_todos()?;
+    let (todos, mtime) = storage::load_todos_with_timestamp()?;
     let count = todos.len();
 
     if count == 0 {
@@ -178,6 +178,15 @@ fn clear_tasks(force: bool) -> anyhow::Result<()> {
         if !input.trim().eq_ignore_ascii_case("y") {
             println!("Cancelled.");
             return Ok(());
+        }
+    }
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                anyhow::bail!("File was modified by another process. Please retry.");
+            }
         }
     }
 
