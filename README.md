@@ -40,7 +40,7 @@ tui-todo
 | `k` / `↑` | Move up |
 | `a` | Add task |
 | `d` | Delete |
-| `Enter` / `Space` | Toggle complete |
+| `Enter` | Toggle complete |
 | `q` / `Ctrl+C` | Quit |
 
 ### CLI Mode
