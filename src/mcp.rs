@@ -137,7 +137,12 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                 "description": "List tasks with status",
                 "inputSchema": {
                     "type": "object",
-                    "properties": {}
+                    "properties": {
+                        "status": {
+                            "type": "string",
+                            "enum": ["all", "pending", "completed"]
+                        }
+                    }
                 }
             },
             {
@@ -160,6 +165,20 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                         "number": { "type": "integer" }
                     },
                     "required": ["number"]
+                }
+            },
+            {
+                "name": "tui_todo_delete_multiple",
+                "description": "Delete multiple tasks atomically",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "numbers": {
+                            "type": "array",
+                            "items": { "type": "integer" }
+                        }
+                    },
+                    "required": ["numbers"]
                 }
             },
             {
@@ -202,6 +221,20 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                 }
             },
             {
+                "name": "tui_todo_toggle_multiple",
+                "description": "Toggle done/undone for multiple tasks atomically",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "numbers": {
+                            "type": "array",
+                            "items": { "type": "integer" }
+                        }
+                    },
+                    "required": ["numbers"]
+                }
+            },
+            {
                 "name": "tui_todo_apply_priority_order",
                 "description": "Apply AI-provided priority order (completed tasks stay at end)",
                 "inputSchema": {
@@ -229,13 +262,15 @@ fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
 
     let result = match name {
         "tui_todo_add" => tool_add(arguments),
-        "tui_todo_list" => tool_list(),
+        "tui_todo_list" => tool_list(arguments),
         "tui_todo_toggle" => tool_toggle(arguments),
         "tui_todo_delete" => tool_delete(arguments),
+        "tui_todo_delete_multiple" => tool_delete_multiple(arguments),
         "tui_todo_init" => tool_init(),
         "tui_todo_clear" => tool_clear(),
         "tui_todo_edit" => tool_edit(arguments),
         "tui_todo_toggle_important" => tool_toggle_important(arguments),
+        "tui_todo_toggle_multiple" => tool_toggle_multiple(arguments),
         "tui_todo_apply_priority_order" => tool_apply_priority_order(arguments),
         _ => Err(format!("Unknown tool: {}", name)),
     };
@@ -284,7 +319,59 @@ fn tool_add(arguments: &Value) -> Result<String, String> {
     Ok(format!("Added task: {}", text))
 }
 
-fn tool_list() -> Result<String, String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListStatus {
+    All,
+    Pending,
+    Completed,
+}
+
+fn parse_list_status(arguments: &Value) -> Result<ListStatus, String> {
+    let Some(status) = arguments.get("status").and_then(|v| v.as_str()) else {
+        return Ok(ListStatus::All);
+    };
+
+    match status {
+        "all" => Ok(ListStatus::All),
+        "pending" => Ok(ListStatus::Pending),
+        "completed" => Ok(ListStatus::Completed),
+        _ => Err("Invalid 'status' argument. Expected one of: all, pending, completed".to_string()),
+    }
+}
+
+fn parse_number_list_argument(arguments: &Value, key: &str) -> Result<Vec<usize>, String> {
+    arguments
+        .get(key)
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| format!("Missing '{}' argument", key))?
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            v.as_u64()
+                .map(|n| n as usize)
+                .ok_or_else(|| format!("{}[{}] must be an integer", key, i))
+        })
+        .collect()
+}
+
+fn validate_task_numbers(numbers: &[usize], total: usize) -> Result<(), String> {
+    let mut seen = HashSet::with_capacity(numbers.len());
+    for number in numbers {
+        if *number == 0 {
+            return Err("Task number must be >= 1".to_string());
+        }
+        if *number > total {
+            return Err(format!("Task {} not found (total: {})", number, total));
+        }
+        if !seen.insert(*number) {
+            return Err(format!("Duplicate task number: {}", number));
+        }
+    }
+    Ok(())
+}
+
+fn tool_list(arguments: &Value) -> Result<String, String> {
+    let status = parse_list_status(arguments)?;
     let path = storage::get_storage_path().map_err(|e| e.to_string())?;
     let todos = storage::load_todos().map_err(|e| e.to_string())?;
 
@@ -297,12 +384,26 @@ fn tool_list() -> Result<String, String> {
         "global"
     };
 
-    if todos.is_empty() {
+    let total = todos.len();
+    let completed = todos.iter().filter(|t| t.completed).count();
+    let pending = total.saturating_sub(completed);
+
+    if todos.is_empty() && status == ListStatus::All {
         return Ok(format!("No tasks. [{}]", location));
     }
 
+    let filtered: Vec<(usize, &Todo)> = todos
+        .iter()
+        .enumerate()
+        .filter(|(_, todo)| match status {
+            ListStatus::All => true,
+            ListStatus::Pending => !todo.completed,
+            ListStatus::Completed => todo.completed,
+        })
+        .collect();
+
     let mut lines = Vec::new();
-    for (i, todo) in todos.iter().enumerate() {
+    for (i, todo) in filtered {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
         if todo.important {
             lines.push(format!("{}: {} [!] {}", i + 1, checkbox, todo.text));
@@ -311,13 +412,22 @@ fn tool_list() -> Result<String, String> {
         }
     }
 
-    let completed = todos.iter().filter(|t| t.completed).count();
-    lines.push(format!(
-        "---\n{}/{} done [{}]",
-        completed,
-        todos.len(),
-        location
-    ));
+    if lines.is_empty() {
+        match status {
+            ListStatus::All => lines.push(format!("No tasks. [{}]", location)),
+            ListStatus::Pending => lines.push(format!("No pending tasks. [{}]", location)),
+            ListStatus::Completed => lines.push(format!("No completed tasks. [{}]", location)),
+        }
+    }
+
+    let summary = match status {
+        ListStatus::All => format!("{}/{} done [{}]", completed, total, location),
+        ListStatus::Pending => format!("{} pending / {} total [{}]", pending, total, location),
+        ListStatus::Completed => {
+            format!("{} completed / {} total [{}]", completed, total, location)
+        }
+    };
+    lines.push(format!("---\n{}", summary));
 
     Ok(lines.join("\n"))
 }
@@ -398,6 +508,34 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
     storage::save_todos(&todos).map_err(|e| e.to_string())?;
 
     Ok(format!("Deleted: {}", removed.text))
+}
+
+fn tool_delete_multiple(arguments: &Value) -> Result<String, String> {
+    let numbers = parse_number_list_argument(arguments, "numbers")?;
+    if numbers.is_empty() {
+        return Ok("Deleted 0 task(s).".to_string());
+    }
+
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
+    validate_task_numbers(&numbers, todos.len())?;
+
+    let mut indices: Vec<usize> = numbers.iter().map(|n| n - 1).collect();
+    indices.sort_unstable_by(|a, b| b.cmp(a));
+    for index in indices {
+        todos.remove(index);
+    }
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
+    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+    Ok(format!("Deleted {} task(s).", numbers.len()))
 }
 
 fn tool_init() -> Result<String, String> {
@@ -508,6 +646,33 @@ fn tool_toggle_important(arguments: &Value) -> Result<String, String> {
     } else {
         Ok(format!("Unmarked important: {}", todos[index].text))
     }
+}
+
+fn tool_toggle_multiple(arguments: &Value) -> Result<String, String> {
+    let numbers = parse_number_list_argument(arguments, "numbers")?;
+    if numbers.is_empty() {
+        return Ok("Toggled 0 task(s).".to_string());
+    }
+
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
+    validate_task_numbers(&numbers, todos.len())?;
+
+    for number in &numbers {
+        let index = *number - 1;
+        todos[index].completed = !todos[index].completed;
+    }
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
+    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+    Ok(format!("Toggled {} task(s).", numbers.len()))
 }
 
 fn tool_apply_priority_order(arguments: &Value) -> Result<String, String> {
@@ -680,6 +845,20 @@ mod tests {
 
         assert!(names.contains(&"tui_todo_toggle_important"));
         assert!(names.contains(&"tui_todo_apply_priority_order"));
+        assert!(names.contains(&"tui_todo_delete_multiple"));
+        assert!(names.contains(&"tui_todo_toggle_multiple"));
+
+        let list_tool = tools
+            .iter()
+            .find(|t| t["name"] == "tui_todo_list")
+            .expect("list tool should exist");
+        let status_enum = list_tool["inputSchema"]["properties"]["status"]["enum"]
+            .as_array()
+            .expect("status enum should be array");
+        assert_eq!(
+            status_enum,
+            &vec![json!("all"), json!("pending"), json!("completed")]
+        );
     }
 
     #[test]
@@ -710,6 +889,42 @@ mod tests {
 
         assert_eq!(value["isError"], json!(true));
         assert!(response_text(&value).contains("Missing 'number' argument"));
+    }
+
+    #[test]
+    fn tools_call_delete_multiple_requires_numbers() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_delete_multiple",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'numbers' argument"));
+    }
+
+    #[test]
+    fn tools_call_toggle_multiple_requires_numbers() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_toggle_multiple",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'numbers' argument"));
+    }
+
+    #[test]
+    fn tools_call_list_rejects_invalid_status() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_list",
+            "arguments": { "status": "invalid" }
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Invalid 'status' argument"));
     }
 
     #[test]
@@ -778,7 +993,7 @@ mod tests {
         let add_b = tool_add(&json!({ "text": "B task" })).expect("add should succeed");
         assert!(add_b.contains("Added task"));
 
-        let list_before = tool_list().expect("list should succeed");
+        let list_before = tool_list(&Value::Null).expect("list should succeed");
         assert!(list_before.contains("1: [ ] A task"));
         assert!(list_before.contains("2: [ ] B task"));
 
@@ -796,13 +1011,13 @@ mod tests {
         let deleted = tool_delete(&json!({ "number": 1 })).expect("delete should succeed");
         assert!(deleted.contains("Deleted"));
 
-        let list_after = tool_list().expect("list should succeed");
+        let list_after = tool_list(&Value::Null).expect("list should succeed");
         assert!(list_after.contains("1: [ ] [!] B task updated"));
         assert!(!list_after.contains("A task"));
 
         let cleared = tool_clear().expect("clear should succeed");
         assert!(cleared.contains("Cleared 1 task(s)."));
-        let empty = tool_list().expect("list should succeed");
+        let empty = tool_list(&Value::Null).expect("list should succeed");
         assert!(empty.contains("No tasks."));
     }
 
@@ -813,12 +1028,103 @@ mod tests {
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
         tool_add(&json!({ "text": "B task" })).expect("add should succeed");
 
-        let before = tool_list().expect("list should succeed");
+        let before = tool_list(&Value::Null).expect("list should succeed");
         let noop = tool_apply_priority_order(&json!({ "ordered_numbers": [] }))
             .expect("priority order should succeed");
-        let after = tool_list().expect("list should succeed");
+        let after = tool_list(&Value::Null).expect("list should succeed");
 
         assert!(noop.contains("Applied priority order to 0 task(s)."));
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn tool_delete_multiple_removes_requested_tasks_atomically() {
+        let _guard = StorageGuard::new();
+        tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "B task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "C task" })).expect("add should succeed");
+
+        let result = tool_delete_multiple(&json!({ "numbers": [2, 3] })).expect("delete multiple");
+        assert_eq!(result, "Deleted 2 task(s).");
+
+        let list = tool_list(&Value::Null).expect("list should succeed");
+        assert!(list.contains("1: [ ] A task"));
+        assert!(!list.contains("B task"));
+        assert!(!list.contains("C task"));
+    }
+
+    #[test]
+    fn tool_delete_multiple_keeps_data_unchanged_on_invalid_input() {
+        let _guard = StorageGuard::new();
+        tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "B task" })).expect("add should succeed");
+
+        let before = tool_list(&Value::Null).expect("list should succeed");
+        let err = tool_delete_multiple(&json!({ "numbers": [1, 99] })).expect_err("should fail");
+        assert!(err.contains("Task 99 not found"));
+        let after = tool_list(&Value::Null).expect("list should succeed");
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn tool_toggle_multiple_toggles_targets() {
+        let _guard = StorageGuard::new();
+        tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "B task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "C task" })).expect("add should succeed");
+
+        let result = tool_toggle_multiple(&json!({ "numbers": [1, 3] })).expect("toggle multiple");
+        assert_eq!(result, "Toggled 2 task(s).");
+
+        let list = tool_list(&Value::Null).expect("list should succeed");
+        assert!(list.contains("1: [x] A task"));
+        assert!(list.contains("2: [ ] B task"));
+        assert!(list.contains("3: [x] C task"));
+    }
+
+    #[test]
+    fn tool_delete_multiple_accepts_empty_array_as_noop() {
+        let _guard = StorageGuard::new();
+        tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+
+        let before = tool_list(&Value::Null).expect("list should succeed");
+        let result = tool_delete_multiple(&json!({ "numbers": [] })).expect("delete multiple");
+        let after = tool_list(&Value::Null).expect("list should succeed");
+
+        assert_eq!(result, "Deleted 0 task(s).");
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn tool_toggle_multiple_accepts_empty_array_as_noop() {
+        let _guard = StorageGuard::new();
+        tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+
+        let before = tool_list(&Value::Null).expect("list should succeed");
+        let result = tool_toggle_multiple(&json!({ "numbers": [] })).expect("toggle multiple");
+        let after = tool_list(&Value::Null).expect("list should succeed");
+
+        assert_eq!(result, "Toggled 0 task(s).");
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn tool_list_supports_pending_and_completed_filters() {
+        let _guard = StorageGuard::new();
+        tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "B task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "C task" })).expect("add should succeed");
+        tool_toggle(&json!({ "number": 2 })).expect("toggle should succeed");
+
+        let pending = tool_list(&json!({ "status": "pending" })).expect("pending list");
+        assert!(pending.contains("1: [ ] A task"));
+        assert!(pending.contains("3: [ ] C task"));
+        assert!(!pending.contains("2: [x] B task"));
+        assert!(pending.contains("2 pending / 3 total"));
+
+        let completed = tool_list(&json!({ "status": "completed" })).expect("completed list");
+        assert!(completed.contains("2: [x] B task"));
+        assert!(!completed.contains("1: [ ] A task"));
+        assert!(completed.contains("1 completed / 3 total"));
     }
 }
