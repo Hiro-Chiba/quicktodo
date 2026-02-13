@@ -38,6 +38,7 @@ tui-todo
 | `k` / `↑` | 上に移動 |
 | `a` | タスク追加 |
 | `d` | 削除 |
+| `!` | 重要タスク切替（赤） |
 | `Enter` | 完了/未完了切替 |
 | `q` / `Ctrl+C` | 終了 |
 
@@ -109,6 +110,8 @@ args = ["mcp"]
 | `tui_todo_clear` | 全削除 |
 | `tui_todo_init` | ローカル初期化 |
 | `tui_todo_edit` | テキスト編集 |
+| `tui_todo_toggle_important` | 重要フラグ切替 |
+| `tui_todo_apply_priority_order` | AI指定の優先順を適用（完了は末尾維持） |
 
 ### 使用例
 
@@ -117,6 +120,8 @@ args = ["mcp"]
 「タスク一覧を見せて」→ tui_todo_list
 「1番を完了にして」→ tui_todo_toggle
 「全部消して」→ tui_todo_clear
+「2番を重要にして」→ tui_todo_toggle_important
+「優先順を [3,1,2] にして」→ tui_todo_apply_priority_order
 ```
 
 ## 開発

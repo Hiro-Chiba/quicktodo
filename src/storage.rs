@@ -85,23 +85,37 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
     for line in content.lines() {
         let trimmed = line.trim();
 
-        if let Some(text) = trimmed
+        if let Some(rest) = trimmed
             .strip_prefix("- [x] ")
             .or_else(|| trimmed.strip_prefix("- [X] "))
         {
+            let (important, text) = parse_importance(rest);
             todos.push(Todo {
                 text: text.to_string(),
                 completed: true,
+                important,
             });
-        } else if let Some(text) = trimmed.strip_prefix("- [ ] ") {
+        } else if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
+            let (important, text) = parse_importance(rest);
             todos.push(Todo {
                 text: text.to_string(),
                 completed: false,
+                important,
             });
         }
     }
 
     todos
+}
+
+fn parse_importance(text: &str) -> (bool, &str) {
+    if let Some(stripped) = text.strip_prefix("[!] ") {
+        (true, stripped)
+    } else if let Some(stripped) = text.strip_prefix("[!]") {
+        (true, stripped.trim_start())
+    } else {
+        (false, text)
+    }
 }
 
 fn to_markdown(todos: &[Todo]) -> String {
@@ -111,7 +125,8 @@ fn to_markdown(todos: &[Todo]) -> String {
 
     for todo in todos {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-        lines.push(format!("- {} {}", checkbox, todo.text));
+        let important = if todo.important { "[!] " } else { "" };
+        lines.push(format!("- {} {}{}", checkbox, important, todo.text));
     }
 
     lines.push(String::new());
@@ -138,10 +153,36 @@ not-a-task line
         assert_eq!(todos.len(), 3);
         assert_eq!(todos[0].text, "write docs");
         assert!(!todos[0].completed);
+        assert!(!todos[0].important);
         assert_eq!(todos[1].text, "release prep");
         assert!(todos[1].completed);
+        assert!(!todos[1].important);
         assert_eq!(todos[2].text, "uppercase done");
         assert!(todos[2].completed);
+        assert!(!todos[2].important);
+    }
+
+    #[test]
+    fn parse_markdown_reads_importance_marker() {
+        let content = "\
+# Todos
+
+- [ ] [!] urgent bug
+- [x] [!] shipped hotfix
+- [ ] normal task
+";
+
+        let todos = parse_markdown(content);
+
+        assert_eq!(todos.len(), 3);
+        assert_eq!(todos[0].text, "urgent bug");
+        assert!(!todos[0].completed);
+        assert!(todos[0].important);
+        assert_eq!(todos[1].text, "shipped hotfix");
+        assert!(todos[1].completed);
+        assert!(todos[1].important);
+        assert_eq!(todos[2].text, "normal task");
+        assert!(!todos[2].important);
     }
 
     #[test]
@@ -150,10 +191,12 @@ not-a-task line
             Todo {
                 text: "task one".to_string(),
                 completed: false,
+                important: false,
             },
             Todo {
                 text: "task two".to_string(),
                 completed: true,
+                important: true,
             },
         ];
 
@@ -163,7 +206,9 @@ not-a-task line
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0].text, "task one");
         assert!(!parsed[0].completed);
+        assert!(!parsed[0].important);
         assert_eq!(parsed[1].text, "task two");
         assert!(parsed[1].completed);
+        assert!(parsed[1].important);
     }
 }
