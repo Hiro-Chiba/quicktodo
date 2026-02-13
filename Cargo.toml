@@ -3,8 +3,12 @@ name = "tui-todo"
 version = "0.1.0"
 edition = "2021"
 description = "AI-integrated terminal task management TUI"
+authors = ["Hiro-Chiba"]
 license = "MIT"
 repository = "https://github.com/Hiro-Chiba/tui-todo"
+homepage = "https://github.com/Hiro-Chiba/tui-todo"
+documentation = "https://docs.rs/tui-todo"
+readme = "README.md"
 keywords = ["tui", "todo", "cli", "mcp", "terminal"]
 categories = ["command-line-utilities"]
 

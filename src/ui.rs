@@ -62,7 +62,10 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
 fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
     let (title, text) = match app.input_mode {
         InputMode::Normal => ("Input", String::new()),
-        InputMode::Adding => ("New Task (Enter to confirm, Esc to cancel)", app.input_buffer.clone()),
+        InputMode::Adding => (
+            "New Task (Enter to confirm, Esc to cancel)",
+            app.input_buffer.clone(),
+        ),
     };
 
     let style = match app.input_mode {
@@ -77,10 +80,7 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(input, area);
 
     if app.input_mode == InputMode::Adding {
-        frame.set_cursor_position((
-            area.x + app.input_buffer.width() as u16 + 1,
-            area.y + 1,
-        ));
+        frame.set_cursor_position((area.x + app.input_buffer.width() as u16 + 1, area.y + 1));
     }
 }
 

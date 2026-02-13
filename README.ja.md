@@ -1,8 +1,19 @@
 # tui-todo
 
+[![CI](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 AI連携可能なターミナルタスク管理TUI（Claude Code / Codex対応）
 
 ## インストール
+
+crates.io から:
+
+```bash
+cargo install tui-todo
+```
+
+ソースから:
 
 ```bash
 cargo install --path .
@@ -92,6 +103,7 @@ args = ["mcp"]
 | `tui_todo_delete` | 削除 |
 | `tui_todo_clear` | 全削除 |
 | `tui_todo_init` | ローカル初期化 |
+| `tui_todo_edit` | テキスト編集 |
 
 ### 使用例
 
@@ -101,6 +113,20 @@ args = ["mcp"]
 「1番を完了にして」→ tui_todo_toggle
 「全部消して」→ tui_todo_clear
 ```
+
+## 開発
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+```
+
+## リリース
+
+- [Release Guide](docs/RELEASE_GUIDE.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## ライセンス
 
