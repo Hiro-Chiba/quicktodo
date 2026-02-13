@@ -29,23 +29,29 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
-    let items: Vec<ListItem> = app
-        .todos
-        .iter()
-        .map(|todo| {
-            let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-            let style = if todo.completed {
-                Style::default().fg(Color::DarkGray)
-            } else {
-                Style::default()
-            };
+    let items: Vec<ListItem> = if app.todos.is_empty() {
+        vec![ListItem::new(Line::from(Span::styled(
+            "No tasks yet. Press 'a' to add one.",
+            Style::default().fg(Color::Gray),
+        )))]
+    } else {
+        app.todos
+            .iter()
+            .map(|todo| {
+                let checkbox = if todo.completed { "[x]" } else { "[ ]" };
+                let style = if todo.completed {
+                    Style::default().fg(Color::Gray)
+                } else {
+                    Style::default()
+                };
 
-            ListItem::new(Line::from(Span::styled(
-                format!("{} {}", checkbox, todo.text),
-                style,
-            )))
-        })
-        .collect();
+                ListItem::new(Line::from(Span::styled(
+                    format!("{} {}", checkbox, todo.text),
+                    style,
+                )))
+            })
+            .collect()
+    };
 
     let completed = app.todos.iter().filter(|t| t.completed).count();
     let total = app.todos.len();
@@ -90,12 +96,18 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    let help_text = match app.input_mode {
-        InputMode::Normal => "j/↓: Down | k/↑: Up | a: Add | d: Delete | Enter: Toggle | q: Quit",
-        InputMode::Adding => "Enter: Confirm | Esc: Cancel",
+    let help_text = if app.conflict_detected {
+        "[CONFLICT] l: Keep local | r/Esc: Reload | q: Quit"
+    } else {
+        match app.input_mode {
+            InputMode::Normal => {
+                "[NORMAL] j/↓: Down | k/↑: Up | a: Add | d: Delete | Enter: Toggle | q: Quit"
+            }
+            InputMode::Adding => "[ADDING] Enter: Confirm | Esc: Cancel",
+        }
     };
 
-    let help = Paragraph::new(help_text).style(Style::default().fg(Color::DarkGray));
+    let help = Paragraph::new(help_text).style(Style::default().fg(Color::Gray));
 
     frame.render_widget(help, area);
 }
