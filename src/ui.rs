@@ -100,7 +100,7 @@ fn draw_conflict_dialog(frame: &mut Frame) {
 
     // ダイアログのサイズと位置を計算
     let dialog_width = 50.min(area.width.saturating_sub(4));
-    let dialog_height = 7;
+    let dialog_height = 9;
     let x = (area.width.saturating_sub(dialog_width)) / 2;
     let y = (area.height.saturating_sub(dialog_height)) / 2;
 
@@ -118,6 +118,8 @@ fn draw_conflict_dialog(frame: &mut Frame) {
         Line::from(""),
         Line::from("  [l] Keep local changes"),
         Line::from("  [r] Reload from file"),
+        Line::from("  [Esc] Reload from file"),
+        Line::from("  [q] Quit"),
     ];
 
     let dialog = Paragraph::new(text).block(
