@@ -2,6 +2,7 @@
 name = "tui-todo"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.90.0"
 description = "AI-integrated terminal task management TUI"
 authors = ["Hiro-Chiba"]
 license = "MIT"
