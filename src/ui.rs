@@ -58,7 +58,7 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let list = List::new(items)
         .block(Block::default().borders(Borders::ALL).title(title))
-        .highlight_style(Style::default().bg(Color::DarkGray).fg(Color::White))
+        .highlight_style(selected_todo_style())
         .highlight_symbol("> ");
 
     frame.render_stateful_widget(list, area, &mut app.list_state);
@@ -126,13 +126,21 @@ fn truncate_middle(text: &str, max_width: u16) -> String {
 }
 
 fn todo_style(todo: &Todo) -> Style {
-    if todo.important {
+    if todo.completed {
+        if todo.important {
+            Style::default().fg(Color::Rgb(130, 40, 40))
+        } else {
+            Style::default().fg(Color::DarkGray)
+        }
+    } else if todo.important {
         Style::default().fg(Color::Red)
-    } else if todo.completed {
-        Style::default().fg(Color::Gray)
     } else {
         Style::default()
     }
+}
+
+fn selected_todo_style() -> Style {
+    Style::default()
 }
 
 fn format_todo_row(todo: &Todo, row_width: u16) -> String {
@@ -379,5 +387,24 @@ mod tests {
         let style = todo_style(&todo("t", false, true));
         assert_eq!(style.fg, Some(Color::Red));
         assert_eq!(style.add_modifier, Modifier::empty());
+    }
+
+    #[test]
+    fn completed_style_is_dark_gray() {
+        let style = todo_style(&todo("t", true, false));
+        assert_eq!(style.fg, Some(Color::DarkGray));
+    }
+
+    #[test]
+    fn completed_important_style_is_muted_red() {
+        let style = todo_style(&todo("t", true, true));
+        assert_eq!(style.fg, Some(Color::Rgb(130, 40, 40)));
+    }
+
+    #[test]
+    fn selected_todo_style_does_not_override_text_colors() {
+        let style = selected_todo_style();
+        assert_eq!(style.fg, None);
+        assert_eq!(style.bg, None);
     }
 }
