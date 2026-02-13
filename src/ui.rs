@@ -80,7 +80,12 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(input, area);
 
     if app.input_mode == InputMode::Adding {
-        frame.set_cursor_position((area.x + app.input_buffer.width() as u16 + 1, area.y + 1));
+        let left = area.x.saturating_add(1);
+        let right = area.x.saturating_add(area.width.saturating_sub(2));
+        let desired = left.saturating_add(app.input_buffer.width() as u16);
+        let cursor_x = desired.min(right);
+        let cursor_y = area.y.saturating_add(1);
+        frame.set_cursor_position((cursor_x, cursor_y));
     }
 }
 
@@ -98,9 +103,72 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_conflict_dialog(frame: &mut Frame) {
     let area = frame.area();
 
-    // ダイアログのサイズと位置を計算
-    let dialog_width = 50.min(area.width.saturating_sub(4));
-    let dialog_height = 9;
+    // 端末が極端に小さい場合は描画しない
+    if area.width < 14 || area.height < 4 {
+        return;
+    }
+
+    // 画面サイズに応じて文言を縮退し、狭幅でも選択肢が見えるようにする
+    let (headline, options): (Line, Vec<Line>) = if area.width >= 48 && area.height >= 9 {
+        (
+            Line::from(Span::styled(
+                "  File modified externally!",
+                Style::default().fg(Color::Yellow),
+            )),
+            vec![
+                Line::from(""),
+                Line::from("  [l] Keep local changes"),
+                Line::from("  [r] Reload from file"),
+                Line::from("  [Esc] Reload from file"),
+                Line::from("  [q] Quit"),
+            ],
+        )
+    } else if area.width >= 30 && area.height >= 6 {
+        (
+            Line::from(Span::styled(
+                "  File changed externally.",
+                Style::default().fg(Color::Yellow),
+            )),
+            vec![Line::from("  [l] keep  [r]/Esc reload  [q] quit")],
+        )
+    } else {
+        (
+            Line::from(Span::styled(
+                "  File changed.",
+                Style::default().fg(Color::Yellow),
+            )),
+            vec![Line::from("  [l]K [r]/Esc R [q]Q")],
+        )
+    };
+
+    let mut text = Vec::new();
+    text.push(Line::from(""));
+    text.push(headline);
+    text.extend(options);
+
+    let max_line_width = text
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref().width())
+                .sum::<usize>()
+        })
+        .max()
+        .unwrap_or(12) as u16;
+
+    let max_dialog_width = area.width.saturating_sub(2);
+    let mut dialog_width = max_line_width.saturating_add(2).min(max_dialog_width);
+    if dialog_width < 12 {
+        dialog_width = 12;
+    }
+
+    let max_dialog_height = area.height.saturating_sub(2);
+    let mut dialog_height = (text.len() as u16).saturating_add(2).min(max_dialog_height);
+    if dialog_height < 3 {
+        dialog_height = 3;
+    }
+
     let x = (area.width.saturating_sub(dialog_width)) / 2;
     let y = (area.height.saturating_sub(dialog_height)) / 2;
 
@@ -108,19 +176,6 @@ fn draw_conflict_dialog(frame: &mut Frame) {
 
     // 背景をクリア
     frame.render_widget(Clear, dialog_area);
-
-    let text = vec![
-        Line::from(""),
-        Line::from(Span::styled(
-            "  File modified externally!",
-            Style::default().fg(Color::Yellow),
-        )),
-        Line::from(""),
-        Line::from("  [l] Keep local changes"),
-        Line::from("  [r] Reload from file"),
-        Line::from("  [Esc] Reload from file"),
-        Line::from("  [q] Quit"),
-    ];
 
     let dialog = Paragraph::new(text).block(
         Block::default()
