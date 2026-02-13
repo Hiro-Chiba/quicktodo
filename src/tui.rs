@@ -128,10 +128,35 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::widgets::ListState;
+
+    use crate::todo::Todo;
+
+    fn make_app(todos: Vec<Todo>, mode: InputMode) -> App {
+        let mut list_state = ListState::default();
+        let selected = if todos.is_empty() {
+            list_state.select(None);
+            0
+        } else {
+            list_state.select(Some(0));
+            0
+        };
+
+        App {
+            todos,
+            selected,
+            list_state,
+            input_mode: mode,
+            input_buffer: String::new(),
+            should_quit: false,
+            last_modified: None,
+            conflict_detected: false,
+        }
+    }
 
     #[test]
     fn conflict_dialog_accepts_q_to_quit() {
-        let mut app = App::new();
+        let mut app = make_app(vec![], InputMode::Normal);
         app.conflict_detected = true;
 
         let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
@@ -142,12 +167,45 @@ mod tests {
 
     #[test]
     fn conflict_dialog_accepts_esc_to_reload() {
-        let mut app = App::new();
+        let mut app = make_app(vec![], InputMode::Normal);
         app.conflict_detected = true;
 
         let key = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
         handle_key(&mut app, &key);
 
         assert!(!app.conflict_detected);
+    }
+
+    #[test]
+    fn ctrl_c_quits_from_adding_mode() {
+        let mut app = make_app(vec![], InputMode::Adding);
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        handle_key(&mut app, &key);
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn normal_mode_a_starts_adding() {
+        let mut app = make_app(vec![], InputMode::Normal);
+        let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.input_mode, InputMode::Adding);
+    }
+
+    #[test]
+    fn adding_mode_char_updates_input_buffer() {
+        let mut app = make_app(vec![], InputMode::Adding);
+        let key = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.input_buffer, "x");
+    }
+
+    #[test]
+    fn normal_mode_bang_with_empty_list_does_not_crash() {
+        let mut app = make_app(vec![], InputMode::Normal);
+        let key = KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert!(app.todos.is_empty());
+        assert_eq!(app.input_mode, InputMode::Normal);
     }
 }
