@@ -12,10 +12,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - GitHub tag release workflow for multi-platform binaries and checksums
 - Public release docs: `CONTRIBUTING.md`, `docs/RELEASE_GUIDE.md`
 - Initial automated tests for storage parsing/serialization and CLI guards
+- Minimal scope policy docs: `MINIMAL_POLICY.md`, `MINIMAL_POLICY_ja.md`
 
 ### Changed
 - Cargo package metadata improved (`authors`, `homepage`, `documentation`, `readme`)
 - README (English/Japanese) updated with development and release information
+- CONTRIBUTING (English/Japanese) now explicitly enforces minimal-scope contribution rules
 
 ## [0.1.0] - 2026-02-13
 
@@ -24,4 +26,3 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - CLI commands: `add`, `list`, `done`, `delete`, `clear`, `init`, `path`
 - MCP server mode (`tui-todo mcp`) for AI tool integration
 - Local-first storage strategy (`./.tui-todo/todos.md` with home fallback)
-

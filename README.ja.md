@@ -5,6 +5,11 @@
 
 AI連携可能なターミナルタスク管理TUI（Claude Code / Codex対応）
 
+## プロジェクト状態
+
+ミニマルなコア用途に対しては機能完成とみなします。  
+新機能追加は原則凍結し、バグ修正・安全性・ドキュメント品質の改善を優先します。
+
 ## インストール
 
 crates.io から:
@@ -127,6 +132,7 @@ cargo test --locked
 - [Release Guide](docs/RELEASE_GUIDE.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
+- [Minimal Policy](MINIMAL_POLICY_ja.md)
 
 ## ライセンス
 

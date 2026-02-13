@@ -7,6 +7,11 @@
 
 AI-integrated terminal task management TUI (Claude Code / Codex compatible)
 
+## Project Status
+
+Feature-complete for the minimal core scope.  
+New features are generally frozen; focus is on bug fixes, safety, and documentation quality.
+
 ## Installation
 
 From crates.io:
@@ -129,6 +134,7 @@ cargo test --locked
 - [Release Guide](docs/RELEASE_GUIDE.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
+- [Minimal Policy](MINIMAL_POLICY.md)
 
 ## License
 
