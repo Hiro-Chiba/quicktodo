@@ -5,14 +5,31 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::SystemTime;
+#[cfg(test)]
+use std::{cell::RefCell, thread_local};
 
 use crate::todo::Todo;
+
+#[cfg(test)]
+thread_local! {
+    static TEST_STORAGE_PATH: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_storage_path(path: Option<PathBuf>) {
+    TEST_STORAGE_PATH.with(|p| *p.borrow_mut() = path);
+}
 
 /// ストレージパスを取得（ローカル優先、グローバルフォールバック）
 ///
 /// 1. カレントディレクトリに `.tui-todo/` があればローカル
 /// 2. なければ `~/.tui-todo/` をグローバルとして使用
 pub fn get_storage_path() -> io::Result<PathBuf> {
+    #[cfg(test)]
+    if let Some(path) = TEST_STORAGE_PATH.with(|p| p.borrow().clone()) {
+        return Ok(path);
+    }
+
     let local_dir = env::current_dir()?.join(".tui-todo");
 
     // ローカルディレクトリが存在すればローカルを使用

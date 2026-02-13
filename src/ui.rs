@@ -9,6 +9,7 @@ use unicode_width::UnicodeWidthChar;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, InputMode};
+use crate::todo::Todo;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let chunks = Layout::default()
@@ -43,27 +44,9 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
         app.todos
             .iter()
             .map(|todo| {
-                let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-                let style = if todo.important {
-                    Style::default().fg(Color::Red)
-                } else if todo.completed {
-                    Style::default().fg(Color::Gray)
-                } else {
-                    Style::default()
-                };
-
-                let prefix = if todo.important {
-                    format!("{} [!] ", checkbox)
-                } else {
-                    format!("{} ", checkbox)
-                };
-                let prefix_width = prefix.width() as u16;
-                let text_width = row_width.saturating_sub(prefix_width);
-                let text = truncate_middle(&todo.text, text_width);
-
                 ListItem::new(Line::from(Span::styled(
-                    format!("{}{}", prefix, text),
-                    style,
+                    format_todo_row(todo, row_width),
+                    todo_style(todo),
                 )))
             })
             .collect()
@@ -140,6 +123,29 @@ fn truncate_middle(text: &str, max_width: u16) -> String {
     let left = take_prefix_by_width(text, left_w);
     let right = take_suffix_by_width(text, right_w);
     format!("{}...{}", left, right)
+}
+
+fn todo_style(todo: &Todo) -> Style {
+    if todo.important {
+        Style::default().fg(Color::Red)
+    } else if todo.completed {
+        Style::default().fg(Color::Gray)
+    } else {
+        Style::default()
+    }
+}
+
+fn format_todo_row(todo: &Todo, row_width: u16) -> String {
+    let checkbox = if todo.completed { "[x]" } else { "[ ]" };
+    let prefix = if todo.important {
+        format!("{} [!] ", checkbox)
+    } else {
+        format!("{} ", checkbox)
+    };
+    let prefix_width = prefix.width() as u16;
+    let text_width = row_width.saturating_sub(prefix_width);
+    let text = truncate_middle(&todo.text, text_width);
+    format!("{}{}", prefix, text)
 }
 
 fn take_prefix_by_width(text: &str, max_width: usize) -> String {
@@ -295,6 +301,15 @@ fn draw_conflict_dialog(frame: &mut Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::style::Modifier;
+
+    fn todo(text: &str, completed: bool, important: bool) -> Todo {
+        Todo {
+            text: text.to_string(),
+            completed,
+            important,
+        }
+    }
 
     #[test]
     fn truncate_middle_keeps_both_ends() {
@@ -331,5 +346,38 @@ mod tests {
         let text = select_help_text(InputMode::Normal, false, 100);
         assert!(text.contains("[NORMAL]"));
         assert!(text.contains("Enter: Toggle"));
+    }
+
+    #[test]
+    fn format_todo_row_includes_important_marker() {
+        let row = format_todo_row(&todo("critical bug", false, true), 30);
+        assert!(row.starts_with("[ ] [!] "));
+        assert!(row.contains("critical bug"));
+    }
+
+    #[test]
+    fn format_todo_row_uses_completed_checkbox() {
+        let row = format_todo_row(&todo("done task", true, false), 30);
+        assert!(row.starts_with("[x] "));
+    }
+
+    #[test]
+    fn format_todo_row_truncates_long_text_on_narrow_width() {
+        let row = format_todo_row(&todo("abcdefghijklmnop", false, false), 12);
+        assert!(row.contains("..."), "row was: {}", row);
+    }
+
+    #[test]
+    fn narrow_rows_keep_tasks_distinguishable() {
+        let row_a = format_todo_row(&todo("implement-login-flow-aaaaaaaa", false, false), 16);
+        let row_b = format_todo_row(&todo("implement-login-flow-bbbbbbbb", false, false), 16);
+        assert_ne!(row_a, row_b);
+    }
+
+    #[test]
+    fn important_style_is_red() {
+        let style = todo_style(&todo("t", false, true));
+        assert_eq!(style.fg, Some(Color::Red));
+        assert_eq!(style.add_modifier, Modifier::empty());
     }
 }
