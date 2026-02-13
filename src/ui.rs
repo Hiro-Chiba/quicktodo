@@ -5,6 +5,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
     Frame,
 };
+use unicode_width::UnicodeWidthChar;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, InputMode};
@@ -29,9 +30,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
+    let inner_width = area.width.saturating_sub(2); // left/right borders
+    let row_width = inner_width.saturating_sub(2); // highlight symbol width ("> ")
+
     let items: Vec<ListItem> = if app.todos.is_empty() {
+        let empty_hint = truncate_middle("No tasks yet. Press 'a' to add one.", row_width);
         vec![ListItem::new(Line::from(Span::styled(
-            "No tasks yet. Press 'a' to add one.",
+            empty_hint,
             Style::default().fg(Color::Gray),
         )))]
     } else {
@@ -45,8 +50,13 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
                     Style::default()
                 };
 
+                let prefix = format!("{} ", checkbox);
+                let prefix_width = prefix.width() as u16;
+                let text_width = row_width.saturating_sub(prefix_width);
+                let text = truncate_middle(&todo.text, text_width);
+
                 ListItem::new(Line::from(Span::styled(
-                    format!("{} {}", checkbox, todo.text),
+                    format!("{}{}", prefix, text),
                     style,
                 )))
             })
@@ -96,20 +106,97 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    let help_text = if app.conflict_detected {
-        "[CONFLICT] l: Keep local | r/Esc: Reload | q: Quit"
-    } else {
-        match app.input_mode {
-            InputMode::Normal => {
-                "[NORMAL] j/↓: Down | k/↑: Up | a: Add | d: Delete | Enter: Toggle | q: Quit"
-            }
-            InputMode::Adding => "[ADDING] Enter: Confirm | Esc: Cancel",
-        }
-    };
+    let help_text = select_help_text(app.input_mode, app.conflict_detected, area.width);
 
     let help = Paragraph::new(help_text).style(Style::default().fg(Color::Gray));
 
     frame.render_widget(help, area);
+}
+
+fn truncate_middle(text: &str, max_width: u16) -> String {
+    let max_width = max_width as usize;
+    if max_width == 0 {
+        return String::new();
+    }
+
+    if text.width() <= max_width {
+        return text.to_string();
+    }
+
+    if max_width <= 3 {
+        return ".".repeat(max_width);
+    }
+
+    let keep = max_width - 3;
+    let left_w = keep / 2;
+    let right_w = keep - left_w;
+
+    let left = take_prefix_by_width(text, left_w);
+    let right = take_suffix_by_width(text, right_w);
+    format!("{}...{}", left, right)
+}
+
+fn take_prefix_by_width(text: &str, max_width: usize) -> String {
+    let mut result = String::new();
+    let mut width = 0usize;
+    for ch in text.chars() {
+        let ch_w = ch.width().unwrap_or(0);
+        if width + ch_w > max_width {
+            break;
+        }
+        result.push(ch);
+        width += ch_w;
+    }
+    result
+}
+
+fn take_suffix_by_width(text: &str, max_width: usize) -> String {
+    let mut buf: Vec<char> = Vec::new();
+    let mut width = 0usize;
+    for ch in text.chars().rev() {
+        let ch_w = ch.width().unwrap_or(0);
+        if width + ch_w > max_width {
+            break;
+        }
+        buf.push(ch);
+        width += ch_w;
+    }
+    buf.into_iter().rev().collect()
+}
+
+fn select_help_text(mode: InputMode, conflict: bool, width: u16) -> &'static str {
+    if conflict {
+        if width >= 52 {
+            "[CONFLICT] l: Keep local | r/Esc: Reload | q: Quit"
+        } else if width >= 34 {
+            "[CONFLICT] l:keep | r/Esc:reload | q:quit"
+        } else {
+            "[C] l/r q"
+        }
+    } else {
+        match mode {
+            InputMode::Normal => {
+                if width >= 80 {
+                    "[NORMAL] j/↓: Down | k/↑: Up | a: Add | d: Delete | Enter: Toggle | q: Quit"
+                } else if width >= 54 {
+                    "[NORMAL] j/k: Move | a: Add | d: Del | Enter: Toggle | q: Quit"
+                } else if width >= 34 {
+                    "[N] j/k move | a add | d del | Enter | q"
+                } else {
+                    "[N] a d Enter q"
+                }
+            }
+            InputMode::Adding => {
+                if width >= 44 {
+                    "[ADDING] Enter: Confirm | Esc: Cancel"
+                } else if width >= 28 {
+                    "[A] Enter: Confirm | Esc: Cancel"
+                } else {
+                    "[A] Enter/Esc"
+                }
+            }
+        }
+    }
 }
 
 fn draw_conflict_dialog(frame: &mut Frame) {
@@ -197,4 +284,46 @@ fn draw_conflict_dialog(frame: &mut Frame) {
     );
 
     frame.render_widget(dialog, dialog_area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_middle_keeps_both_ends() {
+        let text = truncate_middle("abcdefghijklmnopqrstuvwxyz", 12);
+        assert_eq!(text, "abcd...vwxyz");
+    }
+
+    #[test]
+    fn truncate_middle_does_not_change_short_text() {
+        let text = truncate_middle("short", 12);
+        assert_eq!(text, "short");
+    }
+
+    #[test]
+    fn truncate_middle_handles_tiny_width() {
+        let text = truncate_middle("long text", 3);
+        assert_eq!(text, "...");
+    }
+
+    #[test]
+    fn help_text_compacts_normal_mode_on_small_width() {
+        let text = select_help_text(InputMode::Normal, false, 30);
+        assert_eq!(text, "[N] a d Enter q");
+    }
+
+    #[test]
+    fn help_text_shows_conflict_short_form_on_small_width() {
+        let text = select_help_text(InputMode::Normal, true, 24);
+        assert_eq!(text, "[C] l/r q");
+    }
+
+    #[test]
+    fn help_text_shows_full_form_on_wide_width() {
+        let text = select_help_text(InputMode::Normal, false, 100);
+        assert!(text.contains("[NORMAL]"));
+        assert!(text.contains("Enter: Toggle"));
+    }
 }
