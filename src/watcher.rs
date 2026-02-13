@@ -19,11 +19,7 @@ pub fn start_watcher(
         Duration::from_millis(200),
         move |res: Result<Vec<DebouncedEvent>, notify::Error>| {
             if let Ok(events) = res {
-                for event in events {
-                    if event.kind == DebouncedEventKind::Any {
-                        let _ = tx.send(WatcherEvent::FileChanged);
-                    }
-                }
+                forward_events(events, &tx);
             }
         },
     )?;
@@ -41,4 +37,70 @@ pub fn start_watcher(
     }
 
     Ok(debouncer)
+}
+
+fn forward_events(events: Vec<DebouncedEvent>, tx: &Sender<WatcherEvent>) {
+    for event in events {
+        if matches!(
+            event.kind,
+            DebouncedEventKind::Any | DebouncedEventKind::AnyContinuous
+        ) {
+            let _ = tx.send(WatcherEvent::FileChanged);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir() -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time before unix epoch")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("tui-todo-watcher-{}-{}", std::process::id(), nanos));
+        std::fs::create_dir_all(&dir).expect("failed to create temp dir");
+        dir
+    }
+
+    #[test]
+    fn start_watcher_creates_parent_directory() {
+        let base = unique_temp_dir();
+        let path = base.join(".tui-todo").join("todos.md");
+        assert!(!path.parent().expect("has parent").exists());
+
+        let (tx, _rx) = mpsc::channel();
+        let _debouncer = start_watcher(&path, tx).expect("watcher should start");
+
+        assert!(path.parent().expect("has parent").exists());
+
+        std::fs::remove_dir_all(&base).expect("failed to cleanup temp dir");
+    }
+
+    #[test]
+    fn forward_events_sends_for_any_and_any_continuous() {
+        let (tx, rx) = mpsc::channel();
+        let events = vec![
+            DebouncedEvent {
+                path: PathBuf::from("a"),
+                kind: DebouncedEventKind::Any,
+            },
+            DebouncedEvent {
+                path: PathBuf::from("b"),
+                kind: DebouncedEventKind::AnyContinuous,
+            },
+        ];
+
+        forward_events(events, &tx);
+
+        let first = rx.recv().expect("first event");
+        let second = rx.recv().expect("second event");
+        assert!(matches!(first, WatcherEvent::FileChanged));
+        assert!(matches!(second, WatcherEvent::FileChanged));
+    }
 }

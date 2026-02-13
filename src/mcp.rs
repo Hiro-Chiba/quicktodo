@@ -605,6 +605,108 @@ mod tests {
         }
     }
 
+    fn response_text(value: &Value) -> &str {
+        value["content"][0]["text"]
+            .as_str()
+            .expect("content[0].text should be string")
+    }
+
+    #[test]
+    fn handle_request_ignores_notifications() {
+        let request = JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: None,
+            method: "initialize".to_string(),
+            params: Value::Null,
+        };
+
+        assert!(handle_request(request).is_none());
+    }
+
+    #[test]
+    fn handle_request_returns_method_not_found_error() {
+        let request = JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(json!(1)),
+            method: "unknown/method".to_string(),
+            params: Value::Null,
+        };
+
+        let response = handle_request(request).expect("request should return response");
+        let error = response.error.expect("error should exist");
+        assert_eq!(error.code, -32601);
+        assert!(error.message.contains("Method not found"));
+    }
+
+    #[test]
+    fn tools_list_contains_new_priority_tools() {
+        let value = handle_tools_list().expect("tools/list should succeed");
+        let tools = value["tools"].as_array().expect("tools should be array");
+        let names: Vec<&str> = tools
+            .iter()
+            .map(|t| t["name"].as_str().expect("tool name should be string"))
+            .collect();
+
+        assert!(names.contains(&"tui_todo_toggle_important"));
+        assert!(names.contains(&"tui_todo_apply_priority_order"));
+    }
+
+    #[test]
+    fn tools_call_requires_name() {
+        let err = handle_tools_call(&json!({})).expect_err("missing name should fail");
+        assert_eq!(err.0, -32602);
+    }
+
+    #[test]
+    fn tools_call_unknown_tool_sets_is_error() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_unknown_tool",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Unknown tool"));
+    }
+
+    #[test]
+    fn tools_call_toggle_important_requires_number() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_toggle_important",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'number' argument"));
+    }
+
+    #[test]
+    fn tools_call_priority_order_requires_integer_items() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_apply_priority_order",
+            "arguments": {
+                "ordered_numbers": [1, "x", 2]
+            }
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("ordered_numbers[1] must be an integer"));
+    }
+
+    #[test]
+    fn tools_call_priority_order_requires_argument() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_apply_priority_order",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'ordered_numbers' argument"));
+    }
+
     #[test]
     fn apply_priority_order_keeps_completed_at_end() {
         let mut todos = vec![

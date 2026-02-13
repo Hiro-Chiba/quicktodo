@@ -173,3 +173,106 @@ impl App {
         self.conflict_detected = false;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_todo(text: &str) -> Todo {
+        Todo {
+            text: text.to_string(),
+            completed: false,
+            important: false,
+        }
+    }
+
+    fn make_app_with(todos: Vec<Todo>, selected: usize) -> App {
+        let mut list_state = ListState::default();
+        let selected = if todos.is_empty() {
+            list_state.select(None);
+            0
+        } else {
+            let bounded = selected.min(todos.len() - 1);
+            list_state.select(Some(bounded));
+            bounded
+        };
+
+        App {
+            todos,
+            selected,
+            list_state,
+            input_mode: InputMode::Normal,
+            input_buffer: String::new(),
+            should_quit: false,
+            last_modified: None,
+            conflict_detected: false,
+        }
+    }
+
+    #[test]
+    fn move_down_stops_at_last_item() {
+        let mut app = make_app_with(vec![make_todo("a"), make_todo("b")], 0);
+        app.move_down();
+        app.move_down();
+        assert_eq!(app.selected, 1);
+        assert_eq!(app.list_state.selected(), Some(1));
+    }
+
+    #[test]
+    fn move_up_stops_at_first_item() {
+        let mut app = make_app_with(vec![make_todo("a"), make_todo("b")], 1);
+        app.move_up();
+        app.move_up();
+        assert_eq!(app.selected, 0);
+        assert_eq!(app.list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn adding_mode_start_and_cancel_resets_buffer() {
+        let mut app = make_app_with(vec![], 0);
+        app.input_buffer = "stale".to_string();
+        app.start_adding();
+        assert_eq!(app.input_mode, InputMode::Adding);
+        assert_eq!(app.input_buffer, "");
+
+        app.input_char('x');
+        app.cancel_adding();
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.input_buffer, "");
+    }
+
+    #[test]
+    fn input_char_and_backspace_update_buffer() {
+        let mut app = make_app_with(vec![], 0);
+        app.input_char('a');
+        app.input_char('b');
+        app.input_backspace();
+        assert_eq!(app.input_buffer, "a");
+    }
+
+    #[test]
+    fn confirm_adding_blank_input_does_not_create_task() {
+        let mut app = make_app_with(vec![], 0);
+        app.input_mode = InputMode::Adding;
+        app.input_buffer = "   ".to_string();
+        app.confirm_adding();
+        assert!(app.todos.is_empty());
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.input_buffer, "");
+    }
+
+    #[test]
+    fn delete_selected_on_empty_list_is_noop() {
+        let mut app = make_app_with(vec![], 0);
+        app.delete_selected();
+        assert!(app.todos.is_empty());
+        assert_eq!(app.list_state.selected(), None);
+    }
+
+    #[test]
+    fn quit_sets_flag() {
+        let mut app = make_app_with(vec![], 0);
+        app.quit();
+        assert!(app.should_quit);
+    }
+}
