@@ -132,14 +132,27 @@ mod tests {
 
     use crate::todo::Todo;
 
+    fn make_todo(text: &str) -> Todo {
+        Todo {
+            text: text.to_string(),
+            completed: false,
+            important: false,
+        }
+    }
+
     fn make_app(todos: Vec<Todo>, mode: InputMode) -> App {
+        make_app_with_selection(todos, mode, 0)
+    }
+
+    fn make_app_with_selection(todos: Vec<Todo>, mode: InputMode, selected: usize) -> App {
         let mut list_state = ListState::default();
         let selected = if todos.is_empty() {
             list_state.select(None);
             0
         } else {
-            list_state.select(Some(0));
-            0
+            let bounded = selected.min(todos.len() - 1);
+            list_state.select(Some(bounded));
+            bounded
         };
 
         App {
@@ -177,6 +190,17 @@ mod tests {
     }
 
     #[test]
+    fn conflict_dialog_accepts_r_to_reload() {
+        let mut app = make_app(vec![], InputMode::Normal);
+        app.conflict_detected = true;
+
+        let key = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+
+        assert!(!app.conflict_detected);
+    }
+
+    #[test]
     fn ctrl_c_quits_from_adding_mode() {
         let mut app = make_app(vec![], InputMode::Adding);
         let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
@@ -204,6 +228,55 @@ mod tests {
     fn normal_mode_bang_with_empty_list_does_not_crash() {
         let mut app = make_app(vec![], InputMode::Normal);
         let key = KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert!(app.todos.is_empty());
+        assert_eq!(app.input_mode, InputMode::Normal);
+    }
+
+    #[test]
+    fn normal_mode_j_moves_down_with_tasks() {
+        let mut app = make_app(
+            vec![make_todo("a"), make_todo("b"), make_todo("c")],
+            InputMode::Normal,
+        );
+        let key = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.selected, 1);
+    }
+
+    #[test]
+    fn normal_mode_k_moves_up_with_tasks() {
+        let mut app = make_app_with_selection(
+            vec![make_todo("a"), make_todo("b"), make_todo("c")],
+            InputMode::Normal,
+            2,
+        );
+        let key = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.selected, 1);
+    }
+
+    #[test]
+    fn normal_mode_enter_on_empty_list_is_noop() {
+        let mut app = make_app(vec![], InputMode::Normal);
+        let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert!(app.todos.is_empty());
+    }
+
+    #[test]
+    fn normal_mode_d_on_empty_list_is_noop() {
+        let mut app = make_app(vec![], InputMode::Normal);
+        let key = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert!(app.todos.is_empty());
+    }
+
+    #[test]
+    fn adding_mode_enter_with_blank_input_does_not_add_task() {
+        let mut app = make_app(vec![], InputMode::Adding);
+        app.input_buffer = "   ".to_string();
+        let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         handle_key(&mut app, &key);
         assert!(app.todos.is_empty());
         assert_eq!(app.input_mode, InputMode::Normal);

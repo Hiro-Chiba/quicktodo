@@ -198,16 +198,120 @@ fn clear_tasks(force: bool) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct StorageGuard {
+        dir: PathBuf,
+    }
+
+    impl StorageGuard {
+        fn new() -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system time before unix epoch")
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "tui-todo-cli-unit-{}-{}",
+                std::process::id(),
+                nanos
+            ));
+            std::fs::create_dir_all(&dir).expect("failed to create temp dir");
+            let path = dir.join("todos.md");
+            storage::set_test_storage_path(Some(path));
+            Self { dir }
+        }
+    }
+
+    impl Drop for StorageGuard {
+        fn drop(&mut self) {
+            storage::set_test_storage_path(None);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
 
     #[test]
     fn done_rejects_zero_index() {
+        let _guard = StorageGuard::new();
         let result = run_command(Command::Done { number: 0 });
         assert!(result.is_err());
     }
 
     #[test]
     fn delete_rejects_zero_index() {
+        let _guard = StorageGuard::new();
         let result = run_command(Command::Delete { number: 0 });
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn add_and_list_persist_tasks() {
+        let _guard = StorageGuard::new();
+
+        run_command(Command::Add {
+            text: "task one".to_string(),
+        })
+        .expect("add should succeed");
+        run_command(Command::Add {
+            text: "task two".to_string(),
+        })
+        .expect("add should succeed");
+
+        let todos = storage::load_todos().expect("load should succeed");
+        assert_eq!(todos.len(), 2);
+        assert_eq!(todos[0].text, "task one");
+        assert_eq!(todos[1].text, "task two");
+    }
+
+    #[test]
+    fn done_marks_task_as_completed() {
+        let _guard = StorageGuard::new();
+
+        run_command(Command::Add {
+            text: "task one".to_string(),
+        })
+        .expect("add should succeed");
+        run_command(Command::Done { number: 1 }).expect("done should succeed");
+
+        let todos = storage::load_todos().expect("load should succeed");
+        assert_eq!(todos.len(), 1);
+        assert!(todos[0].completed);
+    }
+
+    #[test]
+    fn delete_removes_selected_task() {
+        let _guard = StorageGuard::new();
+
+        run_command(Command::Add {
+            text: "task one".to_string(),
+        })
+        .expect("add should succeed");
+        run_command(Command::Add {
+            text: "task two".to_string(),
+        })
+        .expect("add should succeed");
+        run_command(Command::Delete { number: 1 }).expect("delete should succeed");
+
+        let todos = storage::load_todos().expect("load should succeed");
+        assert_eq!(todos.len(), 1);
+        assert_eq!(todos[0].text, "task two");
+    }
+
+    #[test]
+    fn clear_force_removes_all_tasks() {
+        let _guard = StorageGuard::new();
+
+        run_command(Command::Add {
+            text: "task one".to_string(),
+        })
+        .expect("add should succeed");
+        run_command(Command::Add {
+            text: "task two".to_string(),
+        })
+        .expect("add should succeed");
+        run_command(Command::Clear { force: true }).expect("clear should succeed");
+
+        let todos = storage::load_todos().expect("load should succeed");
+        assert!(todos.is_empty());
     }
 }

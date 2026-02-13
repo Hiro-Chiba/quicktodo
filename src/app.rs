@@ -22,6 +22,16 @@ pub struct App {
     pub conflict_detected: bool,
 }
 
+fn has_external_conflict(
+    last_modified: Option<SystemTime>,
+    current_modified: Option<SystemTime>,
+) -> bool {
+    match (last_modified, current_modified) {
+        (Some(last), Some(current)) => current > last,
+        _ => false,
+    }
+}
+
 impl App {
     pub fn new() -> Self {
         let (todos, mtime) = storage::load_todos_with_timestamp().unwrap_or_default();
@@ -144,14 +154,11 @@ impl App {
 
     fn save(&mut self) {
         // 競合チェック: ファイルが外部から変更されているか確認
-        if let Ok(Some(current)) = storage::get_modified_time() {
-            if let Some(last) = self.last_modified {
-                if current > last {
-                    // 競合検出: 保存せずにフラグを立てる
-                    self.conflict_detected = true;
-                    return;
-                }
-            }
+        let current = storage::get_modified_time().ok().flatten();
+        if has_external_conflict(self.last_modified, current) {
+            // 競合検出: 保存せずにフラグを立てる
+            self.conflict_detected = true;
+            return;
         }
 
         if let Ok(mtime) = storage::save_todos_with_timestamp(&self.todos) {
@@ -274,5 +281,29 @@ mod tests {
         let mut app = make_app_with(vec![], 0);
         app.quit();
         assert!(app.should_quit);
+    }
+
+    #[test]
+    fn has_external_conflict_true_when_current_is_newer() {
+        let last = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
+        let current = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(11);
+        assert!(has_external_conflict(Some(last), Some(current)));
+    }
+
+    #[test]
+    fn has_external_conflict_false_when_equal_or_missing() {
+        let t = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
+        assert!(!has_external_conflict(Some(t), Some(t)));
+        assert!(!has_external_conflict(Some(t), None));
+        assert!(!has_external_conflict(None, Some(t)));
+        assert!(!has_external_conflict(None, None));
+    }
+
+    #[test]
+    fn resolve_conflict_reload_clears_flag() {
+        let mut app = make_app_with(vec![make_todo("a")], 0);
+        app.conflict_detected = true;
+        app.resolve_conflict_reload();
+        assert!(!app.conflict_detected);
     }
 }
