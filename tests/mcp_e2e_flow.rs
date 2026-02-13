@@ -148,6 +148,8 @@ fn mcp_e2e_basic_flow_with_priority_and_important() {
         .collect();
     assert!(names.contains(&"tui_todo_toggle_important"));
     assert!(names.contains(&"tui_todo_apply_priority_order"));
+    assert!(names.contains(&"tui_todo_delete_multiple"));
+    assert!(names.contains(&"tui_todo_toggle_multiple"));
 
     mcp.call_tool_text("tui_todo_init", json!({}));
     mcp.call_tool_text("tui_todo_add", json!({ "text": "A task" }));
@@ -237,6 +239,13 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
         .expect("error text");
     assert!(unknown_text.contains("Unknown tool"));
 
+    let delete_atomic = mcp.call_tool("tui_todo_delete_multiple", json!({ "numbers": [1, 99] }));
+    assert_eq!(delete_atomic["result"]["isError"], json!(true));
+    let delete_atomic_text = delete_atomic["result"]["content"][0]["text"]
+        .as_str()
+        .expect("error text");
+    assert!(delete_atomic_text.contains("not found"));
+
     let before = mcp.call_tool_text("tui_todo_list", json!({}));
     let noop = mcp.call_tool_text(
         "tui_todo_apply_priority_order",
@@ -245,6 +254,108 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
     assert!(noop.contains("Applied priority order to 0 task(s)."));
     let after = mcp.call_tool_text("tui_todo_list", json!({}));
     assert_eq!(before, after);
+
+    mcp.shutdown();
+    std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");
+}
+
+#[test]
+fn mcp_e2e_bulk_operations_and_filters() {
+    let dir = unique_temp_dir();
+    let mut mcp = McpHarness::spawn(&dir);
+
+    let _ = mcp.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "0" }
+        }),
+    );
+
+    mcp.call_tool_text("tui_todo_init", json!({}));
+    mcp.call_tool_text("tui_todo_add", json!({ "text": "A task" }));
+    mcp.call_tool_text("tui_todo_add", json!({ "text": "B task" }));
+    mcp.call_tool_text("tui_todo_add", json!({ "text": "C task" }));
+    mcp.call_tool_text("tui_todo_add", json!({ "text": "D task" }));
+    mcp.call_tool_text("tui_todo_add", json!({ "text": "E task" }));
+
+    let toggled = mcp.call_tool_text("tui_todo_toggle_multiple", json!({ "numbers": [2, 5] }));
+    assert_eq!(toggled, "Toggled 2 task(s).");
+
+    let pending = mcp.call_tool_text("tui_todo_list", json!({ "status": "pending" }));
+    assert!(
+        pending.contains("1: [ ] A task"),
+        "unexpected list: {}",
+        pending
+    );
+    assert!(
+        pending.contains("3: [ ] C task"),
+        "unexpected list: {}",
+        pending
+    );
+    assert!(
+        pending.contains("4: [ ] D task"),
+        "unexpected list: {}",
+        pending
+    );
+    assert!(
+        !pending.contains("2: [x] B task"),
+        "unexpected list: {}",
+        pending
+    );
+    assert!(
+        pending.contains("3 pending / 5 total"),
+        "unexpected list: {}",
+        pending
+    );
+
+    let completed = mcp.call_tool_text("tui_todo_list", json!({ "status": "completed" }));
+    assert!(
+        completed.contains("2: [x] B task"),
+        "unexpected list: {}",
+        completed
+    );
+    assert!(
+        completed.contains("5: [x] E task"),
+        "unexpected list: {}",
+        completed
+    );
+    assert!(
+        completed.contains("2 completed / 5 total"),
+        "unexpected list: {}",
+        completed
+    );
+
+    let deleted = mcp.call_tool_text("tui_todo_delete_multiple", json!({ "numbers": [3, 4, 5] }));
+    assert_eq!(deleted, "Deleted 3 task(s).");
+
+    let list_after = mcp.call_tool_text("tui_todo_list", json!({}));
+    assert!(
+        list_after.contains("1: [ ] A task"),
+        "unexpected list: {}",
+        list_after
+    );
+    assert!(
+        list_after.contains("2: [x] B task"),
+        "unexpected list: {}",
+        list_after
+    );
+    assert!(
+        !list_after.contains("C task"),
+        "unexpected list: {}",
+        list_after
+    );
+    assert!(
+        !list_after.contains("D task"),
+        "unexpected list: {}",
+        list_after
+    );
+    assert!(
+        !list_after.contains("E task"),
+        "unexpected list: {}",
+        list_after
+    );
 
     mcp.shutdown();
     std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");
