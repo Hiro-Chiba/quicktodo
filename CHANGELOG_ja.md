@@ -12,10 +12,12 @@
 - タグ起点の GitHub Release ワークフロー（複数OSバイナリ + SHA256）
 - 公開向けドキュメント（`CONTRIBUTING.md`, `docs/RELEASE_GUIDE.md`）
 - `storage` / `cli` の最小自動テスト
+- ミニマル方針ドキュメント（`MINIMAL_POLICY.md`, `MINIMAL_POLICY_ja.md`）
 
 ### 変更
 - Cargo 公開メタデータを強化（`authors`, `homepage`, `documentation`, `readme`）
 - README（英日）に開発・リリース情報を追記
+- CONTRIBUTING（英日）に最小スコープ運用ルールを明記
 
 ## [0.1.0] - 2026-02-13
 
@@ -24,4 +26,3 @@
 - CLIコマンド: `add`, `list`, `done`, `delete`, `clear`, `init`, `path`
 - AI連携用 MCP サーバーモード（`tui-todo mcp`）
 - ローカル優先ストレージ（`./.tui-todo/todos.md`、なければホーム配下）
-
