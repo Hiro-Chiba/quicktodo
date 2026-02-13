@@ -106,9 +106,11 @@ args = ["mcp"]
 | ツール | 説明 |
 |--------|------|
 | `tui_todo_add` | タスク追加 |
-| `tui_todo_list` | 一覧表示 |
+| `tui_todo_list` | 一覧表示（`status`: `all`/`pending`/`completed`） |
 | `tui_todo_toggle` | 完了/未完了切替 |
 | `tui_todo_delete` | 削除 |
+| `tui_todo_toggle_multiple` | 複数タスクの完了/未完了切替 |
+| `tui_todo_delete_multiple` | 複数タスクを一括削除（原子的） |
 | `tui_todo_clear` | 全削除 |
 | `tui_todo_init` | ローカル初期化 |
 | `tui_todo_edit` | テキスト編集 |
@@ -120,7 +122,10 @@ args = ["mcp"]
 ```
 「バグ修正をタスクに追加して」→ tui_todo_add
 「タスク一覧を見せて」→ tui_todo_list
+「未完了だけ見せて」→ tui_todo_list({"status":"pending"})
 「1番を完了にして」→ tui_todo_toggle
+「3番・11番・12番をまとめて切り替えて」→ tui_todo_toggle_multiple
+「17番・18番・19番をまとめて削除して」→ tui_todo_delete_multiple
 「全部消して」→ tui_todo_clear
 「2番を重要にして」→ tui_todo_toggle_important
 「優先順を [3,1,2] にして」→ tui_todo_apply_priority_order

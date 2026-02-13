@@ -108,9 +108,11 @@ args = ["mcp"]
 | Tool | Description |
 |------|-------------|
 | `tui_todo_add` | Add task |
-| `tui_todo_list` | List tasks |
+| `tui_todo_list` | List tasks (`status`: `all`/`pending`/`completed`) |
 | `tui_todo_toggle` | Toggle complete |
 | `tui_todo_delete` | Delete task |
+| `tui_todo_toggle_multiple` | Toggle complete for multiple tasks |
+| `tui_todo_delete_multiple` | Delete multiple tasks (atomic) |
 | `tui_todo_clear` | Clear all |
 | `tui_todo_init` | Initialize local |
 | `tui_todo_edit` | Edit task text |
@@ -122,7 +124,10 @@ args = ["mcp"]
 ```
 "Add bug fix to tasks" → tui_todo_add
 "Show task list" → tui_todo_list
+"Show pending tasks only" → tui_todo_list({"status":"pending"})
 "Mark #1 as done" → tui_todo_toggle
+"Mark #3, #11, #12 as done/undone" → tui_todo_toggle_multiple
+"Delete #17, #18, #19 together" → tui_todo_delete_multiple
 "Clear all tasks" → tui_todo_clear
 "Mark #2 as important" → tui_todo_toggle_important
 "Apply priority order [3,1,2]" → tui_todo_apply_priority_order
