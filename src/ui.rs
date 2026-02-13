@@ -197,11 +197,11 @@ fn select_help_text(mode: InputMode, conflict: bool, width: u16) -> &'static str
         match mode {
             InputMode::Normal => {
                 if width >= 80 {
-                    "[NORMAL] j/↓: Down | k/↑: Up | a: Add | d: Delete | !: Mark | Enter: Toggle | q: Quit"
+                    "[NORMAL] a: Add | d: Delete | !: Mark | Enter: Toggle | q: Quit"
                 } else if width >= 54 {
-                    "[NORMAL] j/k: Move | a: Add | d: Del | !: Mark | Enter: Toggle | q: Quit"
+                    "[NORMAL] a: Add | d: Del | !: Mark | Enter: Toggle | q: Quit"
                 } else if width >= 34 {
-                    "[N] j/k move | a add | d del | ! mark | Enter | q"
+                    "[N] a add | d del | ! mark | Enter | q"
                 } else {
                     "[N] a d ! Enter q"
                 }
@@ -354,6 +354,8 @@ mod tests {
         let text = select_help_text(InputMode::Normal, false, 100);
         assert!(text.contains("[NORMAL]"));
         assert!(text.contains("Enter: Toggle"));
+        assert!(!text.contains("j/"));
+        assert!(!text.contains("k/"));
     }
 
     #[test]
