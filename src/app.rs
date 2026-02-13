@@ -62,6 +62,13 @@ impl App {
         }
     }
 
+    pub fn toggle_selected_important(&mut self) {
+        if let Some(todo) = self.todos.get_mut(self.selected) {
+            todo.toggle_important();
+            self.save();
+        }
+    }
+
     pub fn delete_selected(&mut self) {
         if !self.todos.is_empty() {
             self.todos.remove(self.selected);

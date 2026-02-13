@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::{self, BufRead, Write};
 
 use serde::{Deserialize, Serialize};
@@ -188,6 +189,31 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                     },
                     "required": ["number", "text"]
                 }
+            },
+            {
+                "name": "tui_todo_toggle_important",
+                "description": "Toggle important flag",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "number": { "type": "integer" }
+                    },
+                    "required": ["number"]
+                }
+            },
+            {
+                "name": "tui_todo_apply_priority_order",
+                "description": "Apply AI-provided priority order (completed tasks stay at end)",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "ordered_numbers": {
+                            "type": "array",
+                            "items": { "type": "integer" }
+                        }
+                    },
+                    "required": ["ordered_numbers"]
+                }
             }
         ]
     }))
@@ -209,6 +235,8 @@ fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
         "tui_todo_init" => tool_init(),
         "tui_todo_clear" => tool_clear(),
         "tui_todo_edit" => tool_edit(arguments),
+        "tui_todo_toggle_important" => tool_toggle_important(arguments),
+        "tui_todo_apply_priority_order" => tool_apply_priority_order(arguments),
         _ => Err(format!("Unknown tool: {}", name)),
     };
 
@@ -276,7 +304,11 @@ fn tool_list() -> Result<String, String> {
     let mut lines = Vec::new();
     for (i, todo) in todos.iter().enumerate() {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-        lines.push(format!("{}: {} {}", i + 1, checkbox, todo.text));
+        if todo.important {
+            lines.push(format!("{}: {} [!] {}", i + 1, checkbox, todo.text));
+        } else {
+            lines.push(format!("{}: {} {}", i + 1, checkbox, todo.text));
+        }
     }
 
     let completed = todos.iter().filter(|t| t.completed).count();
@@ -435,4 +467,172 @@ fn tool_edit(arguments: &Value) -> Result<String, String> {
     storage::save_todos(&todos).map_err(|e| e.to_string())?;
 
     Ok(format!("Edited: \"{}\" -> \"{}\"", old_text, text))
+}
+
+fn tool_toggle_important(arguments: &Value) -> Result<String, String> {
+    let number = arguments
+        .get("number")
+        .and_then(|v| v.as_u64())
+        .ok_or("Missing 'number' argument")? as usize;
+
+    if number == 0 {
+        return Err("Task number must be >= 1".to_string());
+    }
+
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
+    let index = number - 1;
+
+    if index >= todos.len() {
+        return Err(format!(
+            "Task {} not found (total: {})",
+            number,
+            todos.len()
+        ));
+    }
+
+    todos[index].important = !todos[index].important;
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
+    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+
+    if todos[index].important {
+        Ok(format!("Marked important: {}", todos[index].text))
+    } else {
+        Ok(format!("Unmarked important: {}", todos[index].text))
+    }
+}
+
+fn tool_apply_priority_order(arguments: &Value) -> Result<String, String> {
+    let ordered_numbers = arguments
+        .get("ordered_numbers")
+        .and_then(|v| v.as_array())
+        .ok_or("Missing 'ordered_numbers' argument")?
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            v.as_u64()
+                .map(|n| n as usize)
+                .ok_or_else(|| format!("ordered_numbers[{}] must be an integer", i))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
+    let applied = apply_priority_order(&mut todos, &ordered_numbers)?;
+
+    // 競合チェック
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+
+    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Applied priority order to {} task(s). Completed tasks kept at end.",
+        applied
+    ))
+}
+
+fn apply_priority_order(todos: &mut Vec<Todo>, ordered_numbers: &[usize]) -> Result<usize, String> {
+    let total = todos.len();
+    let mut seen = HashSet::new();
+    let mut ordered_indices = Vec::with_capacity(ordered_numbers.len());
+
+    for number in ordered_numbers {
+        if *number == 0 {
+            return Err("Task number must be >= 1".to_string());
+        }
+        if *number > total {
+            return Err(format!("Task {} not found (total: {})", number, total));
+        }
+        let index = number - 1;
+        if !seen.insert(index) {
+            return Err(format!("Duplicate task number: {}", number));
+        }
+        ordered_indices.push(index);
+    }
+
+    let mut incomplete = Vec::new();
+    let mut complete = Vec::new();
+    for (i, todo) in todos.iter().cloned().enumerate() {
+        if todo.completed {
+            complete.push(todo);
+        } else {
+            incomplete.push((i, todo));
+        }
+    }
+
+    let mut reordered = Vec::new();
+    for index in ordered_indices {
+        if let Some(pos) = incomplete
+            .iter()
+            .position(|(original_index, _)| *original_index == index)
+        {
+            let (_, todo) = incomplete.remove(pos);
+            reordered.push(todo);
+        }
+    }
+
+    let applied = reordered.len();
+    for (_, todo) in incomplete {
+        reordered.push(todo);
+    }
+    reordered.extend(complete);
+    *todos = reordered;
+
+    Ok(applied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make(text: &str, completed: bool) -> Todo {
+        Todo {
+            text: text.to_string(),
+            completed,
+            important: false,
+        }
+    }
+
+    #[test]
+    fn apply_priority_order_keeps_completed_at_end() {
+        let mut todos = vec![
+            make("A", false),
+            make("B", true),
+            make("C", false),
+            make("D", false),
+        ];
+
+        let applied = apply_priority_order(&mut todos, &[4, 1]).expect("should reorder");
+
+        assert_eq!(applied, 2);
+        let texts: Vec<&str> = todos.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, vec!["D", "A", "C", "B"]);
+        assert!(todos.last().expect("has element").completed);
+    }
+
+    #[test]
+    fn apply_priority_order_rejects_duplicate_numbers() {
+        let mut todos = vec![make("A", false), make("B", false)];
+        let err = apply_priority_order(&mut todos, &[1, 1]).expect_err("should fail");
+        assert!(err.contains("Duplicate"));
+    }
+
+    #[test]
+    fn apply_priority_order_rejects_out_of_range() {
+        let mut todos = vec![make("A", false), make("B", false)];
+        let err = apply_priority_order(&mut todos, &[3]).expect_err("should fail");
+        assert!(err.contains("not found"));
+    }
 }
