@@ -97,6 +97,8 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         match code {
             KeyCode::Char('l') => app.resolve_conflict_keep_local(),
             KeyCode::Char('r') => app.resolve_conflict_reload(),
+            KeyCode::Esc => app.resolve_conflict_reload(),
+            KeyCode::Char('q') => app.quit(),
             _ => {}
         }
         return;
@@ -119,5 +121,32 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Char(c) => app.input_char(c),
             _ => {}
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflict_dialog_accepts_q_to_quit() {
+        let mut app = App::new();
+        app.conflict_detected = true;
+
+        let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn conflict_dialog_accepts_esc_to_reload() {
+        let mut app = App::new();
+        app.conflict_detected = true;
+
+        let key = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+
+        assert!(!app.conflict_detected);
     }
 }
