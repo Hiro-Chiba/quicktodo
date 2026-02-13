@@ -44,13 +44,19 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
             .iter()
             .map(|todo| {
                 let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-                let style = if todo.completed {
+                let style = if todo.important {
+                    Style::default().fg(Color::Red)
+                } else if todo.completed {
                     Style::default().fg(Color::Gray)
                 } else {
                     Style::default()
                 };
 
-                let prefix = format!("{} ", checkbox);
+                let prefix = if todo.important {
+                    format!("{} [!] ", checkbox)
+                } else {
+                    format!("{} ", checkbox)
+                };
                 let prefix_width = prefix.width() as u16;
                 let text_width = row_width.saturating_sub(prefix_width);
                 let text = truncate_middle(&todo.text, text_width);
@@ -177,13 +183,13 @@ fn select_help_text(mode: InputMode, conflict: bool, width: u16) -> &'static str
         match mode {
             InputMode::Normal => {
                 if width >= 80 {
-                    "[NORMAL] j/↓: Down | k/↑: Up | a: Add | d: Delete | Enter: Toggle | q: Quit"
+                    "[NORMAL] j/↓: Down | k/↑: Up | a: Add | d: Delete | !: Mark | Enter: Toggle | q: Quit"
                 } else if width >= 54 {
-                    "[NORMAL] j/k: Move | a: Add | d: Del | Enter: Toggle | q: Quit"
+                    "[NORMAL] j/k: Move | a: Add | d: Del | !: Mark | Enter: Toggle | q: Quit"
                 } else if width >= 34 {
-                    "[N] j/k move | a add | d del | Enter | q"
+                    "[N] j/k move | a add | d del | ! mark | Enter | q"
                 } else {
-                    "[N] a d Enter q"
+                    "[N] a d ! Enter q"
                 }
             }
             InputMode::Adding => {
@@ -311,7 +317,7 @@ mod tests {
     #[test]
     fn help_text_compacts_normal_mode_on_small_width() {
         let text = select_help_text(InputMode::Normal, false, 30);
-        assert_eq!(text, "[N] a d Enter q");
+        assert_eq!(text, "[N] a d ! Enter q");
     }
 
     #[test]

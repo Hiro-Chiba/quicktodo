@@ -40,6 +40,7 @@ tui-todo
 | `k` / `↑` | Move up |
 | `a` | Add task |
 | `d` | Delete |
+| `!` | Toggle important (red) |
 | `Enter` | Toggle complete |
 | `q` / `Ctrl+C` | Quit |
 
@@ -111,6 +112,8 @@ args = ["mcp"]
 | `tui_todo_clear` | Clear all |
 | `tui_todo_init` | Initialize local |
 | `tui_todo_edit` | Edit task text |
+| `tui_todo_toggle_important` | Toggle important flag |
+| `tui_todo_apply_priority_order` | Apply AI priority order (completed tasks stay at end) |
 
 ### Examples
 
@@ -119,6 +122,8 @@ args = ["mcp"]
 "Show task list" → tui_todo_list
 "Mark #1 as done" → tui_todo_toggle
 "Clear all tasks" → tui_todo_clear
+"Mark #2 as important" → tui_todo_toggle_important
+"Apply priority order [3,1,2]" → tui_todo_apply_priority_order
 ```
 
 ## Development

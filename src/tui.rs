@@ -111,6 +111,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Char('k') | KeyCode::Up => app.move_up(),
             KeyCode::Char('a') => app.start_adding(),
             KeyCode::Char('d') => app.delete_selected(),
+            KeyCode::Char('!') => app.toggle_selected_important(),
             KeyCode::Enter => app.toggle_selected(),
             _ => {}
         },

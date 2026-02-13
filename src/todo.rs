@@ -2,6 +2,7 @@
 pub struct Todo {
     pub text: String,
     pub completed: bool,
+    pub important: bool,
 }
 
 impl Todo {
@@ -9,10 +10,15 @@ impl Todo {
         Self {
             text,
             completed: false,
+            important: false,
         }
     }
 
     pub fn toggle(&mut self) {
         self.completed = !self.completed;
+    }
+
+    pub fn toggle_important(&mut self) {
+        self.important = !self.important;
     }
 }
