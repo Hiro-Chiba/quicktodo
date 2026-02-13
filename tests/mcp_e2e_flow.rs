@@ -1,17 +1,24 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
 fn unique_temp_dir() -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("system time before unix epoch")
         .as_nanos();
-    let dir =
-        std::env::temp_dir().join(format!("tui-todo-mcp-e2e-{}-{}", std::process::id(), nanos));
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "tui-todo-mcp-e2e-{}-{}-{}",
+        std::process::id(),
+        nanos,
+        seq
+    ));
     std::fs::create_dir_all(&dir).expect("failed to create temp dir");
     dir
 }
@@ -78,14 +85,18 @@ impl McpHarness {
         response
     }
 
-    fn call_tool_text(&mut self, name: &str, arguments: Value) -> String {
-        let response = self.request(
+    fn call_tool(&mut self, name: &str, arguments: Value) -> Value {
+        self.request(
             "tools/call",
             json!({
                 "name": name,
                 "arguments": arguments
             }),
-        );
+        )
+    }
+
+    fn call_tool_text(&mut self, name: &str, arguments: Value) -> String {
+        let response = self.call_tool(name, arguments);
 
         if response["result"]["isError"] == json!(true) {
             panic!(
@@ -159,6 +170,81 @@ fn mcp_e2e_basic_flow_with_priority_and_important() {
         "unexpected list: {}",
         list
     );
+
+    mcp.shutdown();
+    std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");
+}
+
+#[test]
+fn mcp_e2e_error_paths_for_priority_and_important() {
+    let dir = unique_temp_dir();
+    let mut mcp = McpHarness::spawn(&dir);
+
+    let _ = mcp.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "0" }
+        }),
+    );
+
+    mcp.call_tool_text("tui_todo_init", json!({}));
+    mcp.call_tool_text("tui_todo_add", json!({ "text": "A task" }));
+    mcp.call_tool_text("tui_todo_add", json!({ "text": "B task" }));
+
+    let duplicate = mcp.call_tool(
+        "tui_todo_apply_priority_order",
+        json!({ "ordered_numbers": [1, 1] }),
+    );
+    assert_eq!(duplicate["result"]["isError"], json!(true));
+    let duplicate_text = duplicate["result"]["content"][0]["text"]
+        .as_str()
+        .expect("error text");
+    assert!(duplicate_text.contains("Duplicate task number"));
+
+    let out_of_range = mcp.call_tool(
+        "tui_todo_apply_priority_order",
+        json!({ "ordered_numbers": [99] }),
+    );
+    assert_eq!(out_of_range["result"]["isError"], json!(true));
+    let out_of_range_text = out_of_range["result"]["content"][0]["text"]
+        .as_str()
+        .expect("error text");
+    assert!(out_of_range_text.contains("not found"));
+
+    let zero = mcp.call_tool(
+        "tui_todo_apply_priority_order",
+        json!({ "ordered_numbers": [0] }),
+    );
+    assert_eq!(zero["result"]["isError"], json!(true));
+    let zero_text = zero["result"]["content"][0]["text"]
+        .as_str()
+        .expect("error text");
+    assert!(zero_text.contains(">= 1"));
+
+    let toggle_missing = mcp.call_tool("tui_todo_toggle_important", json!({ "number": 99 }));
+    assert_eq!(toggle_missing["result"]["isError"], json!(true));
+    let toggle_missing_text = toggle_missing["result"]["content"][0]["text"]
+        .as_str()
+        .expect("error text");
+    assert!(toggle_missing_text.contains("not found"));
+
+    let unknown = mcp.call_tool("tui_todo_unknown", json!({}));
+    assert_eq!(unknown["result"]["isError"], json!(true));
+    let unknown_text = unknown["result"]["content"][0]["text"]
+        .as_str()
+        .expect("error text");
+    assert!(unknown_text.contains("Unknown tool"));
+
+    let before = mcp.call_tool_text("tui_todo_list", json!({}));
+    let noop = mcp.call_tool_text(
+        "tui_todo_apply_priority_order",
+        json!({ "ordered_numbers": [] }),
+    );
+    assert!(noop.contains("Applied priority order to 0 task(s)."));
+    let after = mcp.call_tool_text("tui_todo_list", json!({}));
+    assert_eq!(before, after);
 
     mcp.shutdown();
     std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");

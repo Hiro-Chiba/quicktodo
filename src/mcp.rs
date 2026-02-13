@@ -596,6 +596,37 @@ fn apply_priority_order(todos: &mut Vec<Todo>, ordered_numbers: &[usize]) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct StorageGuard {
+        dir: PathBuf,
+    }
+
+    impl StorageGuard {
+        fn new() -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system time before unix epoch")
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "tui-todo-mcp-unit-{}-{}",
+                std::process::id(),
+                nanos
+            ));
+            std::fs::create_dir_all(&dir).expect("failed to create temp dir");
+            let path = dir.join("todos.md");
+            storage::set_test_storage_path(Some(path));
+            Self { dir }
+        }
+    }
+
+    impl Drop for StorageGuard {
+        fn drop(&mut self) {
+            storage::set_test_storage_path(None);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
 
     fn make(text: &str, completed: bool) -> Todo {
         Todo {
@@ -736,5 +767,58 @@ mod tests {
         let mut todos = vec![make("A", false), make("B", false)];
         let err = apply_priority_order(&mut todos, &[3]).expect_err("should fail");
         assert!(err.contains("not found"));
+    }
+
+    #[test]
+    fn mcp_tools_happy_path_flow() {
+        let _guard = StorageGuard::new();
+
+        let add_a = tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+        assert!(add_a.contains("Added task"));
+        let add_b = tool_add(&json!({ "text": "B task" })).expect("add should succeed");
+        assert!(add_b.contains("Added task"));
+
+        let list_before = tool_list().expect("list should succeed");
+        assert!(list_before.contains("1: [ ] A task"));
+        assert!(list_before.contains("2: [ ] B task"));
+
+        let toggle = tool_toggle(&json!({ "number": 1 })).expect("toggle should succeed");
+        assert!(toggle.contains("Completed"));
+
+        let important =
+            tool_toggle_important(&json!({ "number": 2 })).expect("important should succeed");
+        assert!(important.contains("Marked important"));
+
+        let edited = tool_edit(&json!({ "number": 2, "text": "B task updated" }))
+            .expect("edit should succeed");
+        assert!(edited.contains("Edited"));
+
+        let deleted = tool_delete(&json!({ "number": 1 })).expect("delete should succeed");
+        assert!(deleted.contains("Deleted"));
+
+        let list_after = tool_list().expect("list should succeed");
+        assert!(list_after.contains("1: [ ] [!] B task updated"));
+        assert!(!list_after.contains("A task"));
+
+        let cleared = tool_clear().expect("clear should succeed");
+        assert!(cleared.contains("Cleared 1 task(s)."));
+        let empty = tool_list().expect("list should succeed");
+        assert!(empty.contains("No tasks."));
+    }
+
+    #[test]
+    fn tool_apply_priority_order_accepts_empty_array_as_noop() {
+        let _guard = StorageGuard::new();
+
+        tool_add(&json!({ "text": "A task" })).expect("add should succeed");
+        tool_add(&json!({ "text": "B task" })).expect("add should succeed");
+
+        let before = tool_list().expect("list should succeed");
+        let noop = tool_apply_priority_order(&json!({ "ordered_numbers": [] }))
+            .expect("priority order should succeed");
+        let after = tool_list().expect("list should succeed");
+
+        assert!(noop.contains("Applied priority order to 0 task(s)."));
+        assert_eq!(before, after);
     }
 }
