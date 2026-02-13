@@ -194,7 +194,8 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
 }
 
 fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
-    let name = params.get("name")
+    let name = params
+        .get("name")
         .and_then(|v| v.as_str())
         .ok_or((-32602, "Missing tool name".to_string()))?;
 
@@ -233,7 +234,8 @@ fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
 }
 
 fn tool_add(arguments: &Value) -> Result<String, String> {
-    let text = arguments.get("text")
+    let text = arguments
+        .get("text")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'text' argument")?;
 
@@ -260,7 +262,8 @@ fn tool_list() -> Result<String, String> {
 
     // Determine if local or global
     let home_dir = dirs::home_dir().ok_or("Home directory not found")?;
-    let location = if !path.starts_with(&home_dir.join(".tui-todo")) {
+    let global_dir = home_dir.join(".tui-todo");
+    let location = if !path.starts_with(global_dir) {
         "local"
     } else {
         "global"
@@ -277,13 +280,19 @@ fn tool_list() -> Result<String, String> {
     }
 
     let completed = todos.iter().filter(|t| t.completed).count();
-    lines.push(format!("---\n{}/{} done [{}]", completed, todos.len(), location));
+    lines.push(format!(
+        "---\n{}/{} done [{}]",
+        completed,
+        todos.len(),
+        location
+    ));
 
     Ok(lines.join("\n"))
 }
 
 fn tool_toggle(arguments: &Value) -> Result<String, String> {
-    let number = arguments.get("number")
+    let number = arguments
+        .get("number")
         .and_then(|v| v.as_u64())
         .ok_or("Missing 'number' argument")? as usize;
 
@@ -295,7 +304,11 @@ fn tool_toggle(arguments: &Value) -> Result<String, String> {
     let index = number - 1;
 
     if index >= todos.len() {
-        return Err(format!("Task {} not found (total: {})", number, todos.len()));
+        return Err(format!(
+            "Task {} not found (total: {})",
+            number,
+            todos.len()
+        ));
     }
 
     todos[index].completed = !todos[index].completed;
@@ -319,7 +332,8 @@ fn tool_toggle(arguments: &Value) -> Result<String, String> {
 }
 
 fn tool_delete(arguments: &Value) -> Result<String, String> {
-    let number = arguments.get("number")
+    let number = arguments
+        .get("number")
         .and_then(|v| v.as_u64())
         .ok_or("Missing 'number' argument")? as usize;
 
@@ -331,7 +345,11 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
     let index = number - 1;
 
     if index >= todos.len() {
-        return Err(format!("Task {} not found (total: {})", number, todos.len()));
+        return Err(format!(
+            "Task {} not found (total: {})",
+            number,
+            todos.len()
+        ));
     }
 
     let removed = todos.remove(index);
@@ -377,11 +395,13 @@ fn tool_clear() -> Result<String, String> {
 }
 
 fn tool_edit(arguments: &Value) -> Result<String, String> {
-    let number = arguments.get("number")
+    let number = arguments
+        .get("number")
         .and_then(|v| v.as_u64())
         .ok_or("Missing 'number' argument")? as usize;
 
-    let text = arguments.get("text")
+    let text = arguments
+        .get("text")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'text' argument")?;
 
@@ -393,7 +413,11 @@ fn tool_edit(arguments: &Value) -> Result<String, String> {
     let index = number - 1;
 
     if index >= todos.len() {
-        return Err(format!("Task {} not found (total: {})", number, todos.len()));
+        return Err(format!(
+            "Task {} not found (total: {})",
+            number,
+            todos.len()
+        ));
     }
 
     let old_text = todos[index].text.clone();
