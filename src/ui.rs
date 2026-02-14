@@ -264,17 +264,17 @@ fn base_help_chips(context: HelpContext) -> Vec<HelpChip> {
 
 fn fallback_help_text(context: HelpContext) -> &'static str {
     match context {
-        HelpContext::Normal => "[N] a d Enter q",
-        HelpContext::Adding => "[A] Enter Esc",
-        HelpContext::Conflict => "[C] l r Esc q",
+        HelpContext::Normal => "[NORMAL] a d Enter q",
+        HelpContext::Adding => "[ADDING] Enter Esc",
+        HelpContext::Conflict => "[CONFLICT] l r Esc q",
     }
 }
 
 fn context_badge(context: HelpContext) -> (&'static str, Color) {
     match context {
-        HelpContext::Normal => ("N", Color::Gray),
-        HelpContext::Adding => ("A", Color::Yellow),
-        HelpContext::Conflict => ("C", Color::Yellow),
+        HelpContext::Normal => ("NORMAL", Color::Gray),
+        HelpContext::Adding => ("ADDING", Color::Yellow),
+        HelpContext::Conflict => ("CONFLICT", Color::Yellow),
     }
 }
 
@@ -502,21 +502,21 @@ mod tests {
     fn help_line_compacts_normal_mode_on_small_width() {
         let line = build_help_line(InputMode::Normal, false, 30);
         let text = line_text(&line);
-        assert_eq!(text, "[N] [a] [d] [Enter] [q]");
+        assert_eq!(text, "[NORMAL] [a] [d] [Enter] [q]");
     }
 
     #[test]
     fn help_line_compacts_conflict_mode_on_small_width() {
         let line = build_help_line(InputMode::Normal, true, 24);
         let text = line_text(&line);
-        assert_eq!(text, "[C] [l] [r] [Esc] [q]");
+        assert_eq!(text, "[CONFLICT] [l] [r] [Esc]");
     }
 
     #[test]
     fn help_line_shows_chip_style_on_wide_width() {
         let line = build_help_line(InputMode::Normal, false, 100);
         let text = line_text(&line);
-        assert!(text.contains("[N]"));
+        assert!(text.contains("[NORMAL]"));
         assert!(text.contains("[a Add]"));
         assert!(text.contains("[Enter Toggle]"));
         assert!(text.contains("[q Quit]"));
