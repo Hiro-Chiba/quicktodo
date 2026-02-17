@@ -1,6 +1,7 @@
 mod app;
 mod cli;
 mod mcp;
+mod service;
 mod storage;
 mod todo;
 mod tui;
