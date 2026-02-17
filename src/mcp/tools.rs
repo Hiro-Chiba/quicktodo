@@ -67,10 +67,12 @@ fn parse_number_list_argument(arguments: &Value, key: &str) -> Result<Vec<usize>
 }
 
 fn parse_nonzero_number_argument(arguments: &Value) -> Result<usize, String> {
-    let number = arguments
+    let value = arguments
         .get("number")
-        .and_then(|v| v.as_u64())
-        .ok_or("Missing 'number' argument")? as usize;
+        .ok_or("Missing 'number' argument")?;
+    let number = value
+        .as_u64()
+        .ok_or("'number' must be a positive integer")? as usize;
     if number == 0 {
         return Err("Task number must be >= 1".to_string());
     }
@@ -395,6 +397,12 @@ mod tests {
 
         assert_eq!(result, "Toggled 0 task(s).");
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn parse_nonzero_number_rejects_negative() {
+        let err = parse_nonzero_number_argument(&json!({ "number": -1 })).unwrap_err();
+        assert!(err.contains("positive integer"));
     }
 
     #[test]

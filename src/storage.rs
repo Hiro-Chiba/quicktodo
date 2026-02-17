@@ -155,8 +155,14 @@ fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
     let tmp_path = path.with_extension("tmp");
     fs::write(&tmp_path, content)?;
     #[cfg(unix)]
-    fs::set_permissions(&tmp_path, fs::Permissions::from_mode(FILE_PERMISSIONS))?;
-    fs::rename(&tmp_path, path)?;
+    if let Err(e) = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(FILE_PERMISSIONS)) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
     Ok(())
 }
 
