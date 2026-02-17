@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use notify_debouncer_mini::{new_debouncer, DebouncedEvent, DebouncedEventKind};
 
+const DEBOUNCE_MS: u64 = 200;
+
 pub enum WatcherEvent {
     FileChanged,
 }
@@ -16,7 +18,7 @@ pub fn start_watcher(
     tx: Sender<WatcherEvent>,
 ) -> anyhow::Result<notify_debouncer_mini::Debouncer<notify::RecommendedWatcher>> {
     let mut debouncer = new_debouncer(
-        Duration::from_millis(200),
+        Duration::from_millis(DEBOUNCE_MS),
         move |res: Result<Vec<DebouncedEvent>, notify::Error>| {
             if let Ok(events) = res {
                 forward_events(events, &tx);
@@ -29,7 +31,7 @@ pub fn start_watcher(
         if !parent.exists() {
             fs::create_dir_all(parent)?;
             #[cfg(unix)]
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+            fs::set_permissions(parent, fs::Permissions::from_mode(crate::storage::DIR_PERMISSIONS))?;
         }
         debouncer
             .watcher()
