@@ -76,7 +76,7 @@ fn add_task(text: &str) -> anyhow::Result<()> {
 }
 
 fn list_tasks() -> anyhow::Result<()> {
-    let todos = storage::load_todos()?;
+    let todos = storage::load_todos()?.0;
 
     if todos.is_empty() {
         println!("No tasks.");
@@ -105,7 +105,7 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
 fn clear_tasks(force: bool) -> anyhow::Result<()> {
     // 確認プロンプト（--force でスキップ）はCLI固有のため残す
     if !force {
-        let todos = storage::load_todos()?;
+        let todos = storage::load_todos()?.0;
         let count = todos.len();
 
         if count == 0 {
@@ -166,7 +166,7 @@ mod tests {
         })
         .expect("add should succeed");
 
-        let todos = storage::load_todos().expect("load should succeed");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
         assert_eq!(todos.len(), 2);
         assert_eq!(todos[0].text, "task one");
         assert_eq!(todos[1].text, "task two");
@@ -182,7 +182,7 @@ mod tests {
         .expect("add should succeed");
         run_command(Command::Done { number: 1 }).expect("done should succeed");
 
-        let todos = storage::load_todos().expect("load should succeed");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
         assert_eq!(todos.len(), 1);
         assert!(todos[0].completed);
     }
@@ -201,7 +201,7 @@ mod tests {
         .expect("add should succeed");
         run_command(Command::Delete { number: 1 }).expect("delete should succeed");
 
-        let todos = storage::load_todos().expect("load should succeed");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
         assert_eq!(todos.len(), 1);
         assert_eq!(todos[0].text, "task two");
     }
@@ -220,7 +220,7 @@ mod tests {
         .expect("add should succeed");
         run_command(Command::Clear { force: true }).expect("clear should succeed");
 
-        let todos = storage::load_todos().expect("load should succeed");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
         assert!(todos.is_empty());
     }
 }

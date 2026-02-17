@@ -37,7 +37,7 @@ fn has_external_conflict(
 impl App {
     /// ストレージからタスクを読み込んでアプリケーション状態を初期化する
     pub fn new() -> Self {
-        let (todos, mtime, load_error) = match storage::load_todos_with_timestamp() {
+        let (todos, mtime, load_error) = match storage::load_todos() {
             Ok((todos, mtime)) => (todos, mtime, None),
             Err(e) => (Vec::new(), None, Some(format!("Load failed: {}", e))),
         };
@@ -161,7 +161,7 @@ impl App {
 
     /// ストレージからタスクを再読み込みして表示を更新する
     pub fn reload(&mut self) {
-        if let Ok((todos, mtime)) = storage::load_todos_with_timestamp() {
+        if let Ok((todos, mtime)) = storage::load_todos() {
             let old_len = self.todos.len();
             self.todos = todos;
             self.last_modified = mtime;
@@ -193,7 +193,7 @@ impl App {
             return;
         }
 
-        match storage::save_todos_with_timestamp(&self.todos) {
+        match storage::save_todos(&self.todos) {
             Ok(mtime) => {
                 self.last_modified = mtime;
                 self.save_error = None;
@@ -207,7 +207,7 @@ impl App {
     /// ローカル変更を優先して競合を解決する
     pub fn resolve_conflict_keep_local(&mut self) {
         // ローカル変更を優先して強制保存
-        if let Ok(mtime) = storage::save_todos_with_timestamp(&self.todos) {
+        if let Ok(mtime) = storage::save_todos(&self.todos) {
             self.last_modified = mtime;
         }
         self.conflict_detected = false;
