@@ -11,6 +11,8 @@ use std::{cell::RefCell, thread_local};
 
 use crate::todo::Todo;
 
+const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024; // 10MB
+
 pub(crate) const STORAGE_DIR_NAME: &str = ".tui-todo";
 pub(crate) const STORAGE_FILENAME: &str = "todos.md";
 
@@ -92,6 +94,22 @@ pub fn check_conflict(mtime: &Option<SystemTime>) -> io::Result<()> {
     Ok(())
 }
 
+fn check_file_size(path: &std::path::Path) -> io::Result<()> {
+    if let Ok(metadata) = fs::metadata(path) {
+        if metadata.len() > MAX_FILE_SIZE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "File too large ({} bytes, max {} bytes)",
+                    metadata.len(),
+                    MAX_FILE_SIZE
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn load_todos() -> io::Result<Vec<Todo>> {
     let path = get_storage_path()?;
 
@@ -99,6 +117,7 @@ pub fn load_todos() -> io::Result<Vec<Todo>> {
         return Ok(Vec::new());
     }
 
+    check_file_size(&path)?;
     let content = fs::read_to_string(&path)?;
     let todos = parse_markdown(&content);
     Ok(todos)
@@ -112,6 +131,7 @@ pub fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)
         return Ok((Vec::new(), None));
     }
 
+    check_file_size(&path)?;
     let content = fs::read_to_string(&path)?;
     let todos = parse_markdown(&content);
     let mtime = fs::metadata(&path).ok().and_then(|m| m.modified().ok());
@@ -330,5 +350,20 @@ not-a-task line
         assert_eq!(parsed[1].text, "task two");
         assert!(parsed[1].completed);
         assert!(parsed[1].important);
+    }
+
+    #[test]
+    #[ignore] // 10MB+ ファイルを生成するため通常テストでは除外
+    fn load_todos_rejects_oversized_file() {
+        let guard = StorageGuard::new("storage-oversize");
+        let path = get_storage_path().expect("path");
+        // MAX_FILE_SIZE + 1 バイトのファイルを作成
+        let content = "x".repeat((MAX_FILE_SIZE as usize) + 1);
+        fs::write(&path, &content).expect("write");
+        let result = load_todos();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        drop(guard);
     }
 }

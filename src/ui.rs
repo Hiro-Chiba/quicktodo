@@ -85,12 +85,9 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
-    let (title, text) = match app.input_mode {
-        InputMode::Normal => ("Input", String::new()),
-        InputMode::Adding => (
-            "New Task (Enter to confirm, Esc to cancel)",
-            app.input_buffer.clone(),
-        ),
+    let (title, text): (&str, &str) = match app.input_mode {
+        InputMode::Normal => ("Input", ""),
+        InputMode::Adding => ("New Task (Enter to confirm, Esc to cancel)", &app.input_buffer),
     };
 
     let style = match app.input_mode {
