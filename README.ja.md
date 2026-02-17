@@ -39,6 +39,7 @@ tui-todo
 | `a` | タスク追加 |
 | `d` | 削除 |
 | `!` | 重要タスク切替（未完了は赤、完了済みは暗い赤） |
+| `v` | 詳細表示 |
 | `Enter` | 完了/未完了切替 |
 | `q` / `Ctrl+C` | 終了 |
 
@@ -137,7 +138,10 @@ args = ["mcp"]
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --locked
+cargo test --locked --no-default-features  # watch feature 無効ビルド
 ```
+
+`watch` feature（`notify` によるファイル変更監視）はデフォルト有効です。`--no-default-features` で無効ビルドが可能です。
 
 ## リリース
 

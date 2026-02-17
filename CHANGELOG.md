@@ -8,6 +8,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ## [Unreleased]
 
 ### Added
+- Service layer `service.rs` for shared business logic across CLI/MCP
+- MCP tool implementations split into `mcp/tools.rs`
+- `watch` feature flag (notify dependencies are now conditional)
+- MCP JSON request size limit (1MB)
+- Doc comments on all public functions
 - GitHub Actions CI workflow (`fmt`, `clippy`, `test`, `build`)
 - GitHub tag release workflow for multi-platform binaries and checksums
 - Public release docs: `CONTRIBUTING.md`, `docs/RELEASE_GUIDE.md`
@@ -16,11 +21,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Dependabot config for Cargo and GitHub Actions updates
 
 ### Changed
+- `toggle_task`/`toggle_important`/`toggle_multiple` closures now return values instead of accessing outer array (panic prevention)
+- `App::new()` error handling changed from `unwrap_or_default` to explicit match
+- UI drawing allocation reduced (`truncate_middle`, `render_chip`, title generation)
+- Magic numbers replaced with named constants
+- Validation logic deduplicated between CLI and MCP
+- Save operation uses atomic write (temp file + rename)
 - Cargo package metadata improved (`authors`, `homepage`, `documentation`, `readme`)
 - README (English/Japanese) updated with development and release information
 - CONTRIBUTING (English/Japanese) now explicitly enforces minimal-scope contribution rules
 - CI expanded with OS/Rust matrix build+test, docs check, and security audit
 - `rust-version` set to `1.90.0` in `Cargo.toml`
+
+### Fixed
+- Potential panic in `toggle_task`/`toggle_important`/`toggle_multiple` from array access outside closure
 
 ## [0.1.0] - 2026-02-13
 
