@@ -20,6 +20,7 @@ pub struct App {
     pub should_quit: bool,
     pub last_modified: Option<SystemTime>,
     pub conflict_detected: bool,
+    pub show_detail: bool,
 }
 
 fn has_external_conflict(
@@ -48,6 +49,7 @@ impl App {
             should_quit: false,
             last_modified: mtime,
             conflict_detected: false,
+            show_detail: false,
         }
     }
 
@@ -122,6 +124,12 @@ impl App {
 
     pub fn input_backspace(&mut self) {
         self.input_buffer.pop();
+    }
+
+    pub fn toggle_detail(&mut self) {
+        if !self.todos.is_empty() {
+            self.show_detail = !self.show_detail;
+        }
     }
 
     pub fn quit(&mut self) {
@@ -213,6 +221,7 @@ mod tests {
             should_quit: false,
             last_modified: None,
             conflict_detected: false,
+            show_detail: false,
         }
     }
 

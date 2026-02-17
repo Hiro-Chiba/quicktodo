@@ -28,6 +28,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if app.conflict_detected {
         draw_conflict_dialog(frame);
     }
+
+    if app.show_detail {
+        draw_detail_popup(frame, app);
+    }
 }
 
 fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -223,6 +227,10 @@ fn base_help_chips(context: HelpContext) -> Vec<HelpChip> {
                 label: "Toggle",
             },
             HelpChip {
+                key: "v",
+                label: "View",
+            },
+            HelpChip {
                 key: "q",
                 label: "Quit",
             },
@@ -264,7 +272,7 @@ fn base_help_chips(context: HelpContext) -> Vec<HelpChip> {
 
 fn fallback_help_text(context: HelpContext) -> &'static str {
     match context {
-        HelpContext::Normal => "[NORMAL] a d Enter q",
+        HelpContext::Normal => "[NORMAL] a d Enter v q",
         HelpContext::Adding => "[ADDING] Enter Esc",
         HelpContext::Conflict => "[CONFLICT] l r Esc q",
     }
@@ -460,6 +468,83 @@ fn draw_conflict_dialog(frame: &mut Frame) {
     frame.render_widget(dialog, dialog_area);
 }
 
+fn draw_detail_popup(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    if area.width < 10 || area.height < 5 {
+        return;
+    }
+
+    let todo = match app.todos.get(app.selected) {
+        Some(t) => t,
+        None => return,
+    };
+
+    let checkbox = if todo.completed { "[x]" } else { "[ ]" };
+    let prefix = if todo.important {
+        format!("{} [!] ", checkbox)
+    } else {
+        format!("{} ", checkbox)
+    };
+
+    // テキストをダイアログ幅に合わせて折り返す
+    let max_dialog_width = area.width.saturating_sub(4);
+    let inner_width = max_dialog_width.saturating_sub(2) as usize; // borders
+
+    let mut lines: Vec<Line> = Vec::new();
+    lines.push(Line::from(""));
+
+    // プレフィックス行
+    let prefix_line = format!("  {}", prefix.trim_end());
+    lines.push(Line::from(Span::styled(
+        prefix_line,
+        todo_style(todo),
+    )));
+    lines.push(Line::from(""));
+
+    // タスクテキストを折り返して表示
+    let text = &todo.text;
+    let mut remaining = text.as_str();
+    while !remaining.is_empty() {
+        let line_text = take_prefix_by_width(remaining, inner_width.saturating_sub(2));
+        if line_text.is_empty() {
+            // 1文字も収まらない極端なケース
+            break;
+        }
+        lines.push(Line::from(Span::styled(
+            format!("  {}", line_text),
+            todo_style(todo),
+        )));
+        remaining = &remaining[line_text.len()..];
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "  Press v or Esc to close",
+        Style::default().fg(Color::Gray),
+    )));
+
+    let dialog_height = (lines.len() as u16)
+        .saturating_add(2)
+        .min(area.height.saturating_sub(2));
+    let dialog_width = max_dialog_width.min(60);
+
+    let x = (area.width.saturating_sub(dialog_width)) / 2;
+    let y = (area.height.saturating_sub(dialog_height)) / 2;
+
+    let dialog_area = Rect::new(x, y, dialog_width, dialog_height);
+
+    frame.render_widget(Clear, dialog_area);
+
+    let dialog = Paragraph::new(lines).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan))
+            .title(" Task Detail "),
+    );
+
+    frame.render_widget(dialog, dialog_area);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,9 +585,9 @@ mod tests {
 
     #[test]
     fn help_line_compacts_normal_mode_on_small_width() {
-        let line = build_help_line(InputMode::Normal, false, 30);
+        let line = build_help_line(InputMode::Normal, false, 34);
         let text = line_text(&line);
-        assert_eq!(text, "[NORMAL] [a] [d] [Enter] [q]");
+        assert_eq!(text, "[NORMAL] [a] [d] [Enter] [v] [q]");
     }
 
     #[test]
@@ -526,8 +611,8 @@ mod tests {
 
     #[test]
     fn help_line_switches_layout_between_wide_and_narrow_width() {
-        let wide = line_text(&build_help_line(InputMode::Normal, false, 52));
-        let narrow = line_text(&build_help_line(InputMode::Normal, false, 30));
+        let wide = line_text(&build_help_line(InputMode::Normal, false, 60));
+        let narrow = line_text(&build_help_line(InputMode::Normal, false, 34));
         assert!(wide.contains("[a Add]"));
         assert!(narrow.contains("[a]"));
     }
