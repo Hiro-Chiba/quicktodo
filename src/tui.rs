@@ -15,6 +15,8 @@ use crate::storage;
 use crate::ui;
 use crate::watcher::{self, WatcherEvent};
 
+const POLL_INTERVAL_MS: u64 = 16;
+
 /// パニックフックが既にインストールされたかどうかを追跡
 static PANIC_HOOK_INSTALLED: Once = Once::new();
 
@@ -63,7 +65,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
     loop {
         terminal.draw(|f| ui::draw(f, &mut app))?;
 
-        if event::poll(Duration::from_millis(16))? {
+        if event::poll(Duration::from_millis(POLL_INTERVAL_MS))? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == KeyEventKind::Press {
                     handle_key(&mut app, &key);
