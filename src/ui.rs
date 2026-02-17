@@ -248,62 +248,32 @@ fn help_context(mode: InputMode, conflict: bool) -> HelpContext {
     }
 }
 
-fn base_help_chips(context: HelpContext) -> Vec<HelpChip> {
+const NORMAL_CHIPS: &[HelpChip] = &[
+    HelpChip { key: "a", label: "Add" },
+    HelpChip { key: "d", label: "Del" },
+    HelpChip { key: "Enter", label: "Toggle" },
+    HelpChip { key: "v", label: "View" },
+    HelpChip { key: "q", label: "Quit" },
+    HelpChip { key: "!", label: "Mark" },
+];
+
+const ADDING_CHIPS: &[HelpChip] = &[
+    HelpChip { key: "Enter", label: "Confirm" },
+    HelpChip { key: "Esc", label: "Cancel" },
+];
+
+const CONFLICT_CHIPS: &[HelpChip] = &[
+    HelpChip { key: "l", label: "Keep" },
+    HelpChip { key: "r", label: "Reload" },
+    HelpChip { key: "Esc", label: "Reload" },
+    HelpChip { key: "q", label: "Quit" },
+];
+
+fn base_help_chips(context: HelpContext) -> &'static [HelpChip] {
     match context {
-        HelpContext::Normal => vec![
-            HelpChip {
-                key: "a",
-                label: "Add",
-            },
-            HelpChip {
-                key: "d",
-                label: "Del",
-            },
-            HelpChip {
-                key: "Enter",
-                label: "Toggle",
-            },
-            HelpChip {
-                key: "v",
-                label: "View",
-            },
-            HelpChip {
-                key: "q",
-                label: "Quit",
-            },
-            HelpChip {
-                key: "!",
-                label: "Mark",
-            },
-        ],
-        HelpContext::Adding => vec![
-            HelpChip {
-                key: "Enter",
-                label: "Confirm",
-            },
-            HelpChip {
-                key: "Esc",
-                label: "Cancel",
-            },
-        ],
-        HelpContext::Conflict => vec![
-            HelpChip {
-                key: "l",
-                label: "Keep",
-            },
-            HelpChip {
-                key: "r",
-                label: "Reload",
-            },
-            HelpChip {
-                key: "Esc",
-                label: "Reload",
-            },
-            HelpChip {
-                key: "q",
-                label: "Quit",
-            },
-        ],
+        HelpContext::Normal => NORMAL_CHIPS,
+        HelpContext::Adding => ADDING_CHIPS,
+        HelpContext::Conflict => CONFLICT_CHIPS,
     }
 }
 
@@ -330,29 +300,35 @@ fn build_help_line(mode: InputMode, conflict: bool, width: u16) -> Line<'static>
 
     let context = help_context(mode, conflict);
     let (badge, badge_color) = context_badge(context);
-    let mut chips = base_help_chips(context);
+    let chips = base_help_chips(context);
 
-    let mut line = render_help_line(badge, badge_color, &chips, true);
+    // フルラベル付き
+    let line = render_help_line(badge, badge_color, chips, true);
     if line_width(&line) <= width as usize {
         return line;
     }
 
-    if context == HelpContext::Normal {
-        chips.retain(|chip| chip.key != "!");
-        line = render_help_line(badge, badge_color, &chips, true);
+    // Normal: "!" を除外（最後の要素）して再試行
+    let chips = if context == HelpContext::Normal {
+        let trimmed = &chips[..chips.len() - 1];
+        let line = render_help_line(badge, badge_color, trimmed, true);
         if line_width(&line) <= width as usize {
             return line;
         }
-    }
+        trimmed
+    } else {
+        chips
+    };
 
-    line = render_help_line(badge, badge_color, &chips, false);
+    // ラベルなし
+    let line = render_help_line(badge, badge_color, chips, false);
     if line_width(&line) <= width as usize {
         return line;
     }
 
-    while chips.len() > 1 {
-        chips.pop();
-        line = render_help_line(badge, badge_color, &chips, false);
+    // 末尾から1つずつ削って試行
+    for end in (1..chips.len()).rev() {
+        let line = render_help_line(badge, badge_color, &chips[..end], false);
         if line_width(&line) <= width as usize {
             return line;
         }
@@ -368,45 +344,32 @@ fn render_help_line(
     chips: &[HelpChip],
     with_labels: bool,
 ) -> Line<'static> {
-    let mut spans = Vec::new();
-    spans.extend(render_chip(
-        badge,
-        "",
-        false,
-        Style::default().fg(Color::Gray),
-        Style::default().fg(badge_color),
-    ));
+    // badge(3) + chips × (separator(1) + bracket(2) + key(1) + label(2)) の最大容量
+    let mut spans = Vec::with_capacity(3 + chips.len() * 6);
+
+    let bracket = Style::default().fg(Color::Gray);
+    let badge_style = Style::default().fg(badge_color);
+
+    // badge
+    spans.push(Span::styled("[", bracket));
+    spans.push(Span::styled(badge, badge_style));
+    spans.push(Span::styled("]", bracket));
+
+    let key_style = Style::default().fg(Color::Cyan);
+    let label_style = Style::default().fg(Color::Gray);
 
     for chip in chips {
         spans.push(Span::raw(" "));
-        spans.extend(render_chip(
-            chip.key,
-            chip.label,
-            with_labels,
-            Style::default().fg(Color::Gray),
-            Style::default().fg(Color::Cyan),
-        ));
+        spans.push(Span::styled("[", bracket));
+        spans.push(Span::styled(chip.key, key_style));
+        if with_labels && !chip.label.is_empty() {
+            spans.push(Span::styled(" ", label_style));
+            spans.push(Span::styled(chip.label, label_style));
+        }
+        spans.push(Span::styled("]", bracket));
     }
 
     Line::from(spans)
-}
-
-fn render_chip(
-    key: &'static str,
-    label: &'static str,
-    with_label: bool,
-    bracket_style: Style,
-    key_style: Style,
-) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
-    spans.push(Span::styled("[", bracket_style));
-    spans.push(Span::styled(key, key_style));
-    if with_label && !label.is_empty() {
-        spans.push(Span::styled(" ", Style::default().fg(Color::Gray)));
-        spans.push(Span::styled(label, Style::default().fg(Color::Gray)));
-    }
-    spans.push(Span::styled("]", bracket_style));
-    spans
 }
 
 fn line_width(line: &Line) -> usize {
