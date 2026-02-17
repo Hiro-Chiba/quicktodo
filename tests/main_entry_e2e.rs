@@ -1,31 +1,13 @@
+mod common;
+
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-fn unique_temp_dir() -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system time before unix epoch")
-        .as_nanos();
-    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "tui-todo-main-e2e-{}-{}-{}",
-        std::process::id(),
-        nanos,
-        seq
-    ));
-    std::fs::create_dir_all(&dir).expect("failed to create temp dir");
-    dir
-}
-
 #[test]
 fn main_dispatches_to_cli_command() {
-    let dir = unique_temp_dir();
+    let dir = common::unique_temp_dir("tui-todo-main-e2e");
     let exe = env!("CARGO_BIN_EXE_tui-todo");
 
     let init = Command::new(exe)
@@ -60,7 +42,7 @@ fn main_dispatches_to_cli_command() {
 
 #[test]
 fn main_dispatches_to_mcp_server() {
-    let dir = unique_temp_dir();
+    let dir = common::unique_temp_dir("tui-todo-main-e2e");
     let exe = env!("CARGO_BIN_EXE_tui-todo");
 
     let mut child = Command::new(exe)
