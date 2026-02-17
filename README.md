@@ -41,6 +41,7 @@ tui-todo
 | `a` | Add task |
 | `d` | Delete |
 | `!` | Toggle important (red for active, muted when completed) |
+| `v` | View detail |
 | `Enter` | Toggle complete |
 | `q` / `Ctrl+C` | Quit |
 
@@ -139,7 +140,10 @@ args = ["mcp"]
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --locked
+cargo test --locked --no-default-features  # Build without watch feature
 ```
+
+The `watch` feature (file change monitoring via `notify`) is enabled by default. Use `--no-default-features` to build without it.
 
 ## Release
 
