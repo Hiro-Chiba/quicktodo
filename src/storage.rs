@@ -112,21 +112,8 @@ fn check_file_size(metadata: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
-/// ストレージからタスク一覧を読み込む
-pub(crate) fn load_todos() -> io::Result<Vec<Todo>> {
-    let path = get_storage_path()?;
-    let metadata = match fs::metadata(&path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    check_file_size(&metadata)?;
-    let content = fs::read_to_string(&path)?;
-    Ok(parse_markdown(&content))
-}
-
-/// todosとタイムスタンプを単一パス解決で取得
-pub(crate) fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
+/// ストレージからタスク一覧とタイムスタンプを読み込む
+pub(crate) fn load_todos() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     let path = get_storage_path()?;
     let metadata = match fs::metadata(&path) {
         Ok(m) => m,
@@ -166,17 +153,8 @@ fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// タスク一覧をストレージに保存する（アトミック書込）
-pub(crate) fn save_todos(todos: &[Todo]) -> io::Result<()> {
-    let path = get_storage_path()?;
-    ensure_storage_dir(&path)?;
-    let content = to_markdown(todos);
-    atomic_write(&path, &content)?;
-    Ok(())
-}
-
-/// 保存してタイムスタンプを単一パス解決で返す
-pub(crate) fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
+/// タスク一覧をストレージに保存し、タイムスタンプを返す（アトミック書込）
+pub(crate) fn save_todos(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
     let path = get_storage_path()?;
     ensure_storage_dir(&path)?;
     let content = to_markdown(todos);
@@ -216,10 +194,8 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
 }
 
 fn parse_importance(text: &str) -> (bool, &str) {
-    if let Some(stripped) = text.strip_prefix("[!] ") {
-        (true, stripped)
-    } else if let Some(stripped) = text.strip_prefix("[!]") {
-        (true, stripped.trim_start())
+    if let Some(rest) = text.strip_prefix("[!]") {
+        (true, rest.trim_start())
     } else {
         (false, text)
     }
@@ -368,7 +344,7 @@ not-a-task line
         // MAX_FILE_SIZE + 1 バイトのファイルを作成
         let content = "x".repeat((MAX_FILE_SIZE as usize) + 1);
         fs::write(&path, &content).expect("write");
-        let result = load_todos();
+        let result = load_todos().map(|(todos, _)| todos);
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
