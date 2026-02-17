@@ -1,7 +1,10 @@
 use std::io::{self, Write};
 use std::panic;
-use std::sync::{mpsc, Once};
+use std::sync::Once;
 use std::time::Duration;
+
+#[cfg(feature = "watch")]
+use std::sync::mpsc;
 
 use crossterm::{
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
@@ -11,8 +14,10 @@ use crossterm::{
 use ratatui::prelude::*;
 
 use crate::app::{App, InputMode};
+#[cfg(feature = "watch")]
 use crate::storage;
 use crate::ui;
+#[cfg(feature = "watch")]
 use crate::watcher::{self, WatcherEvent};
 
 const POLL_INTERVAL_MS: u64 = 16;
@@ -57,10 +62,13 @@ pub fn run() -> anyhow::Result<()> {
 fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Result<()> {
     let mut app = App::new();
 
-    let (tx, rx) = mpsc::channel();
-    let storage_path = storage::get_storage_path()?;
-
-    let _debouncer = watcher::start_watcher(&storage_path, tx)?;
+    #[cfg(feature = "watch")]
+    let (_debouncer, rx) = {
+        let (tx, rx) = mpsc::channel();
+        let storage_path = storage::get_storage_path()?;
+        let debouncer = watcher::start_watcher(&storage_path, tx)?;
+        (debouncer, rx)
+    };
 
     loop {
         terminal.draw(|f| ui::draw(f, &mut app))?;
@@ -73,6 +81,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
             }
         }
 
+        #[cfg(feature = "watch")]
         while let Ok(WatcherEvent::FileChanged) = rx.try_recv() {
             app.reload();
         }

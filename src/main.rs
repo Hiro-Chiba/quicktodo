@@ -6,6 +6,7 @@ mod storage;
 mod todo;
 mod tui;
 mod ui;
+#[cfg(feature = "watch")]
 mod watcher;
 
 use clap::Parser;

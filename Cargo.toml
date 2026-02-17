@@ -17,13 +17,17 @@ categories = ["command-line-utilities"]
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 crossterm = "0.29"
 dirs = "6.0"
-notify-debouncer-mini = "0.7"
-notify = "8.2"
+notify-debouncer-mini = { version = "0.7", optional = true }
+notify = { version = "8.2", optional = true }
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1.0"
 unicode-width = "0.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+
+[features]
+default = ["watch"]
+watch = ["notify", "notify-debouncer-mini"]
 
 [profile.release]
 opt-level = 3
