@@ -74,7 +74,9 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let completed = app.todos.iter().filter(|t| t.completed).count();
     let total = app.todos.len();
-    let title = format!("Todos [{}/{}]", completed, total);
+    let mut title = String::with_capacity(20);
+    use std::fmt::Write;
+    let _ = write!(title, "Todos [{}/{}]", completed, total);
 
     let list = List::new(items)
         .block(Block::default().borders(Borders::ALL).title(title))
@@ -113,7 +115,7 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(ref err) = app.save_error {
-        let msg = format!(" Save error: {} ", err);
+        let msg = format!(" Error: {} ", err);
         let truncated = truncate_middle(&msg, area.width);
         let line = Line::from(Span::styled(truncated, Style::default().fg(Color::Red)));
         frame.render_widget(Paragraph::new(line), area);
@@ -144,9 +146,37 @@ fn truncate_middle(text: &str, max_width: u16) -> String {
     let left_w = keep / 2;
     let right_w = keep - left_w;
 
-    let left = take_prefix_by_width(text, left_w);
-    let right = take_suffix_by_width(text, right_w);
-    format!("{}...{}", left, right)
+    let mut buf = String::with_capacity(max_width);
+    push_prefix_by_width(&mut buf, text, left_w);
+    buf.push_str("...");
+    push_suffix_by_width(&mut buf, text, right_w);
+    buf
+}
+
+fn push_prefix_by_width(buf: &mut String, text: &str, max_width: usize) {
+    let mut width = 0usize;
+    for ch in text.chars() {
+        let ch_w = ch.width().unwrap_or(0);
+        if width + ch_w > max_width {
+            break;
+        }
+        buf.push(ch);
+        width += ch_w;
+    }
+}
+
+fn push_suffix_by_width(buf: &mut String, text: &str, max_width: usize) {
+    let mut width = 0usize;
+    let mut start = text.len();
+    for ch in text.chars().rev() {
+        let ch_w = ch.width().unwrap_or(0);
+        if width + ch_w > max_width {
+            break;
+        }
+        width += ch_w;
+        start -= ch.len_utf8();
+    }
+    buf.push_str(&text[start..]);
 }
 
 fn todo_style(todo: &Todo) -> Style {
@@ -192,20 +222,6 @@ fn take_prefix_by_width(text: &str, max_width: usize) -> String {
         width += ch_w;
     }
     result
-}
-
-fn take_suffix_by_width(text: &str, max_width: usize) -> String {
-    let mut buf: Vec<char> = Vec::new();
-    let mut width = 0usize;
-    for ch in text.chars().rev() {
-        let ch_w = ch.width().unwrap_or(0);
-        if width + ch_w > max_width {
-            break;
-        }
-        buf.push(ch);
-        width += ch_w;
-    }
-    buf.into_iter().rev().collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -386,10 +402,8 @@ fn render_chip(
     spans.push(Span::styled("[", bracket_style));
     spans.push(Span::styled(key, key_style));
     if with_label && !label.is_empty() {
-        spans.push(Span::styled(
-            format!(" {}", label),
-            Style::default().fg(Color::Gray),
-        ));
+        spans.push(Span::styled(" ", Style::default().fg(Color::Gray)));
+        spans.push(Span::styled(label, Style::default().fg(Color::Gray)));
     }
     spans.push(Span::styled("]", bracket_style));
     spans

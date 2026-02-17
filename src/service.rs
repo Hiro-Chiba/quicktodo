@@ -79,6 +79,7 @@ pub fn validate_task_numbers(numbers: &[usize], total: usize) -> Result<(), Serv
     Ok(())
 }
 
+/// タスクを追加する（テキストバリデーション＋最大数チェック付き）
 pub fn add_task(text: &str) -> Result<(), ServiceError> {
     validate_text(text)?;
     load_modify_save(|todos| {
@@ -95,17 +96,17 @@ pub fn add_task(text: &str) -> Result<(), ServiceError> {
     Ok(())
 }
 
+/// 指定番号のタスクの完了状態をトグルし、(テキスト, 完了状態) を返す
 pub fn toggle_task(number: usize) -> Result<(String, bool), ServiceError> {
-    let (todos, _) = load_modify_save(|todos| {
+    let (_, result) = load_modify_save(|todos| {
         let index = validate_task_number(number, todos.len())?;
         todos[index].completed = !todos[index].completed;
-        Ok(())
+        Ok((todos[index].text.clone(), todos[index].completed))
     })?;
-
-    let index = number - 1;
-    Ok((todos[index].text.clone(), todos[index].completed))
+    Ok(result)
 }
 
+/// 指定番号のタスクを削除し、削除されたテキストを返す
 pub fn delete_task(number: usize) -> Result<String, ServiceError> {
     let (_, removed_text) = load_modify_save(|todos| {
         let index = validate_task_number(number, todos.len())?;
@@ -116,6 +117,7 @@ pub fn delete_task(number: usize) -> Result<String, ServiceError> {
     Ok(removed_text)
 }
 
+/// 全タスクを削除し、削除された件数を返す
 pub fn clear_tasks() -> Result<usize, ServiceError> {
     let (todos, mtime) = storage::load_todos_with_timestamp().map_err(ServiceError::from)?;
     let count = todos.len();
@@ -129,6 +131,7 @@ pub fn clear_tasks() -> Result<usize, ServiceError> {
     Ok(count)
 }
 
+/// 指定番号のタスクのテキストを変更し、変更前のテキストを返す
 pub fn edit_task(number: usize, new_text: &str) -> Result<String, ServiceError> {
     validate_text(new_text)?;
 
@@ -142,17 +145,17 @@ pub fn edit_task(number: usize, new_text: &str) -> Result<String, ServiceError> 
     Ok(old_text)
 }
 
+/// 指定番号のタスクの重要フラグをトグルし、(テキスト, 重要状態) を返す
 pub fn toggle_important(number: usize) -> Result<(String, bool), ServiceError> {
-    let (todos, _) = load_modify_save(|todos| {
+    let (_, result) = load_modify_save(|todos| {
         let index = validate_task_number(number, todos.len())?;
         todos[index].important = !todos[index].important;
-        Ok(())
+        Ok((todos[index].text.clone(), todos[index].important))
     })?;
-
-    let index = number - 1;
-    Ok((todos[index].text.clone(), todos[index].important))
+    Ok(result)
 }
 
+/// 複数のタスクを一括削除し、削除された件数を返す
 pub fn delete_multiple(numbers: &[usize]) -> Result<usize, ServiceError> {
     if numbers.is_empty() {
         return Ok(0);
@@ -173,31 +176,26 @@ pub fn delete_multiple(numbers: &[usize]) -> Result<usize, ServiceError> {
     Ok(count)
 }
 
+/// 複数のタスクの完了状態を一括トグルし、各タスクの (テキスト, 完了状態) を返す
 pub fn toggle_multiple(numbers: &[usize]) -> Result<Vec<(String, bool)>, ServiceError> {
     if numbers.is_empty() {
         return Ok(Vec::new());
     }
 
-    let (todos, _) = load_modify_save(|todos| {
+    let (_, results) = load_modify_save(|todos| {
         validate_task_numbers(numbers, todos.len())?;
+        let mut results = Vec::with_capacity(numbers.len());
         for number in numbers {
             let index = *number - 1;
             todos[index].completed = !todos[index].completed;
+            results.push((todos[index].text.clone(), todos[index].completed));
         }
-        Ok(())
+        Ok(results)
     })?;
-
-    let results = numbers
-        .iter()
-        .map(|n| {
-            let index = n - 1;
-            (todos[index].text.clone(), todos[index].completed)
-        })
-        .collect();
-
     Ok(results)
 }
 
+/// 指定された順序で未完了タスクを並び替える（incomplete/complete分離→指定順配置→残り追加→complete末尾）
 pub fn apply_priority_order(ordered_numbers: &[usize]) -> Result<usize, ServiceError> {
     use std::collections::HashMap;
 
