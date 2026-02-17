@@ -121,7 +121,7 @@ impl App {
     }
 
     pub fn input_char(&mut self, c: char) {
-        if self.input_buffer.len() < crate::todo::MAX_TEXT_LENGTH {
+        if self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH {
             self.input_buffer.push(c);
         }
     }
@@ -317,5 +317,18 @@ mod tests {
         app.conflict_detected = true;
         app.resolve_conflict_reload();
         assert!(!app.conflict_detected);
+    }
+
+    #[test]
+    fn input_char_limits_by_char_count_not_bytes() {
+        let mut app = make_app_with(vec![], 0);
+        // 日本語文字（3バイト/文字）をMAX_TEXT_LENGTH個まで入力可能であること
+        for _ in 0..crate::todo::MAX_TEXT_LENGTH {
+            app.input_char('あ');
+        }
+        assert_eq!(app.input_buffer.chars().count(), crate::todo::MAX_TEXT_LENGTH);
+        // MAX_TEXT_LENGTH+1文字目は拒否される
+        app.input_char('い');
+        assert_eq!(app.input_buffer.chars().count(), crate::todo::MAX_TEXT_LENGTH);
     }
 }

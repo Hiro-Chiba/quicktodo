@@ -1,4 +1,5 @@
 pub const MAX_TEXT_LENGTH: usize = 1000;
+pub const MAX_TODOS: usize = 10_000;
 
 #[derive(Clone, Debug)]
 pub struct Todo {

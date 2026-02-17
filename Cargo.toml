@@ -14,7 +14,7 @@ keywords = ["tui", "todo", "cli", "mcp", "terminal"]
 categories = ["command-line-utilities"]
 
 [dependencies]
-ratatui = "0.30"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 crossterm = "0.29"
 dirs = "6.0"
 notify-debouncer-mini = "0.7"
