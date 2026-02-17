@@ -1,27 +1,10 @@
+mod common;
+
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
-
-fn unique_temp_dir() -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system time before unix epoch")
-        .as_nanos();
-    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "tui-todo-mcp-e2e-{}-{}-{}",
-        std::process::id(),
-        nanos,
-        seq
-    ));
-    std::fs::create_dir_all(&dir).expect("failed to create temp dir");
-    dir
-}
 
 struct McpHarness {
     child: Child,
@@ -126,7 +109,7 @@ impl McpHarness {
 
 #[test]
 fn mcp_e2e_basic_flow_with_priority_and_important() {
-    let dir = unique_temp_dir();
+    let dir = common::unique_temp_dir("tui-todo-mcp-e2e");
     let mut mcp = McpHarness::spawn(&dir);
 
     let init = mcp.request(
@@ -179,7 +162,7 @@ fn mcp_e2e_basic_flow_with_priority_and_important() {
 
 #[test]
 fn mcp_e2e_error_paths_for_priority_and_important() {
-    let dir = unique_temp_dir();
+    let dir = common::unique_temp_dir("tui-todo-mcp-e2e");
     let mut mcp = McpHarness::spawn(&dir);
 
     let _ = mcp.request(
@@ -261,7 +244,7 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
 
 #[test]
 fn mcp_e2e_bulk_operations_and_filters() {
-    let dir = unique_temp_dir();
+    let dir = common::unique_temp_dir("tui-todo-mcp-e2e");
     let mut mcp = McpHarness::spawn(&dir);
 
     let _ = mcp.request(

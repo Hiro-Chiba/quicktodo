@@ -22,7 +22,7 @@ pub(crate) const DIR_PERMISSIONS: u32 = 0o700;
 const FILE_PERMISSIONS: u32 = 0o600;
 
 /// キャッシュされたストレージパス（プロセス起動時に1回だけ解決）
-static CACHED_STORAGE_PATH: OnceLock<PathBuf> = OnceLock::new();
+static CACHED_STORAGE_PATH: OnceLock<Result<PathBuf, String>> = OnceLock::new();
 
 #[cfg(test)]
 thread_local! {
@@ -53,21 +53,24 @@ fn resolve_storage_path() -> io::Result<PathBuf> {
 ///
 /// 1. カレントディレクトリに `.tui-todo/` があればローカル
 /// 2. なければ `~/.tui-todo/` をグローバルとして使用
-pub fn get_storage_path() -> io::Result<PathBuf> {
+pub(crate) fn get_storage_path() -> io::Result<PathBuf> {
     #[cfg(test)]
     if let Some(path) = TEST_STORAGE_PATH.with(|p| p.borrow().clone()) {
         return Ok(path);
     }
 
     // OnceLock でキャッシュ：初回のみ resolve_storage_path() を呼び出す
-    let path = CACHED_STORAGE_PATH.get_or_init(|| {
-        resolve_storage_path().expect("Failed to resolve storage path")
+    let result = CACHED_STORAGE_PATH.get_or_init(|| {
+        resolve_storage_path().map_err(|e| e.to_string())
     });
-    Ok(path.clone())
+    match result {
+        Ok(path) => Ok(path.clone()),
+        Err(msg) => Err(io::Error::new(io::ErrorKind::NotFound, msg.as_str())),
+    }
 }
 
 /// カレントディレクトリに `.tui-todo/` を作成してローカルストレージを初期化する
-pub fn init_local() -> io::Result<PathBuf> {
+pub(crate) fn init_local() -> io::Result<PathBuf> {
     let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
     fs::create_dir_all(&local_dir)?;
     #[cfg(unix)]
@@ -76,13 +79,13 @@ pub fn init_local() -> io::Result<PathBuf> {
 }
 
 /// ストレージファイルの最終更新時刻を取得する
-pub fn get_modified_time() -> io::Result<Option<SystemTime>> {
+pub(crate) fn get_modified_time() -> io::Result<Option<SystemTime>> {
     let path = get_storage_path()?;
     Ok(fs::metadata(&path).ok().and_then(|m| m.modified().ok()))
 }
 
 /// 競合チェック：load時のmtimeと現在のmtimeを比較
-pub fn check_conflict(mtime: &Option<SystemTime>) -> io::Result<()> {
+pub(crate) fn check_conflict(mtime: &Option<SystemTime>) -> io::Result<()> {
     if let Some(last_mtime) = mtime {
         if let Ok(Some(current_mtime)) = get_modified_time() {
             if current_mtime > *last_mtime {
@@ -112,7 +115,7 @@ fn check_file_size(path: &std::path::Path) -> io::Result<()> {
 }
 
 /// ストレージからタスク一覧を読み込む
-pub fn load_todos() -> io::Result<Vec<Todo>> {
+pub(crate) fn load_todos() -> io::Result<Vec<Todo>> {
     let path = get_storage_path()?;
 
     if !path.exists() {
@@ -126,7 +129,7 @@ pub fn load_todos() -> io::Result<Vec<Todo>> {
 }
 
 /// todosとタイムスタンプを単一パス解決で取得
-pub fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
+pub(crate) fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     let path = get_storage_path()?;
 
     if !path.exists() {
@@ -161,7 +164,7 @@ fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
 }
 
 /// タスク一覧をストレージに保存する（アトミック書込）
-pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
+pub(crate) fn save_todos(todos: &[Todo]) -> io::Result<()> {
     let path = get_storage_path()?;
     ensure_storage_dir(&path)?;
     let content = to_markdown(todos);
@@ -170,7 +173,7 @@ pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
 }
 
 /// 保存してタイムスタンプを単一パス解決で返す
-pub fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
+pub(crate) fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
     let path = get_storage_path()?;
     ensure_storage_dir(&path)?;
     let content = to_markdown(todos);
