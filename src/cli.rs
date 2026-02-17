@@ -73,15 +73,7 @@ fn add_task(text: &str) -> anyhow::Result<()> {
     let (mut todos, mtime) = storage::load_todos_with_timestamp()?;
     todos.push(Todo::new(text.to_string()));
 
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                anyhow::bail!("File was modified by another process. Please retry.");
-            }
-        }
-    }
-
+    storage::check_conflict(&mtime)?;
     storage::save_todos(&todos)?;
     println!("Added: {}", text);
     Ok(())
@@ -116,15 +108,7 @@ fn mark_done(number: usize) -> anyhow::Result<()> {
 
     todos[index].completed = true;
 
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                anyhow::bail!("File was modified by another process. Please retry.");
-            }
-        }
-    }
-
+    storage::check_conflict(&mtime)?;
     storage::save_todos(&todos)?;
     println!("Done: {}", todos[index].text);
     Ok(())
@@ -144,15 +128,7 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
 
     let removed = todos.remove(index);
 
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                anyhow::bail!("File was modified by another process. Please retry.");
-            }
-        }
-    }
-
+    storage::check_conflict(&mtime)?;
     storage::save_todos(&todos)?;
     println!("Deleted: {}", removed.text);
     Ok(())
@@ -181,15 +157,7 @@ fn clear_tasks(force: bool) -> anyhow::Result<()> {
         }
     }
 
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                anyhow::bail!("File was modified by another process. Please retry.");
-            }
-        }
-    }
-
+    storage::check_conflict(&mtime)?;
     storage::save_todos(&[])?;
     println!("Cleared {} task(s).", count);
     Ok(())
@@ -198,55 +166,25 @@ fn clear_tasks(force: bool) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    struct StorageGuard {
-        dir: PathBuf,
-    }
-
-    impl StorageGuard {
-        fn new() -> Self {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("system time before unix epoch")
-                .as_nanos();
-            let dir = std::env::temp_dir().join(format!(
-                "tui-todo-cli-unit-{}-{}",
-                std::process::id(),
-                nanos
-            ));
-            std::fs::create_dir_all(&dir).expect("failed to create temp dir");
-            let path = dir.join("todos.md");
-            storage::set_test_storage_path(Some(path));
-            Self { dir }
-        }
-    }
-
-    impl Drop for StorageGuard {
-        fn drop(&mut self) {
-            storage::set_test_storage_path(None);
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
+    use storage::StorageGuard;
 
     #[test]
     fn done_rejects_zero_index() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("cli");
         let result = run_command(Command::Done { number: 0 });
         assert!(result.is_err());
     }
 
     #[test]
     fn delete_rejects_zero_index() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("cli");
         let result = run_command(Command::Delete { number: 0 });
         assert!(result.is_err());
     }
 
     #[test]
     fn add_and_list_persist_tasks() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("cli");
 
         run_command(Command::Add {
             text: "task one".to_string(),
@@ -265,7 +203,7 @@ mod tests {
 
     #[test]
     fn done_marks_task_as_completed() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("cli");
 
         run_command(Command::Add {
             text: "task one".to_string(),
@@ -280,7 +218,7 @@ mod tests {
 
     #[test]
     fn delete_removes_selected_task() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("cli");
 
         run_command(Command::Add {
             text: "task one".to_string(),
@@ -299,7 +237,7 @@ mod tests {
 
     #[test]
     fn clear_force_removes_all_tasks() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("cli");
 
         run_command(Command::Add {
             text: "task one".to_string(),
