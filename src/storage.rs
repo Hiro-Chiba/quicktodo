@@ -70,6 +70,20 @@ pub fn get_modified_time() -> io::Result<Option<SystemTime>> {
     Ok(fs::metadata(&path).ok().and_then(|m| m.modified().ok()))
 }
 
+/// 競合チェック：load時のmtimeと現在のmtimeを比較
+pub fn check_conflict(mtime: &Option<SystemTime>) -> io::Result<()> {
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = get_modified_time() {
+            if current_mtime > *last_mtime {
+                return Err(io::Error::other(
+                    "File was modified by another process. Please retry.",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn load_todos() -> io::Result<Vec<Todo>> {
     let path = get_storage_path()?;
 
@@ -192,6 +206,40 @@ fn to_markdown(todos: &[Todo]) -> String {
     }
 
     buf
+}
+
+#[cfg(test)]
+pub(crate) struct StorageGuard {
+    dir: std::path::PathBuf,
+}
+
+#[cfg(test)]
+impl StorageGuard {
+    pub(crate) fn new(prefix: &str) -> Self {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time before unix epoch")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "tui-todo-{}-{}-{}",
+            prefix,
+            std::process::id(),
+            nanos
+        ));
+        fs::create_dir_all(&dir).expect("failed to create temp dir");
+        let path = dir.join("todos.md");
+        set_test_storage_path(Some(path));
+        Self { dir }
+    }
+}
+
+#[cfg(test)]
+impl Drop for StorageGuard {
+    fn drop(&mut self) {
+        set_test_storage_path(None);
+        let _ = fs::remove_dir_all(&self.dir);
+    }
 }
 
 #[cfg(test)]
