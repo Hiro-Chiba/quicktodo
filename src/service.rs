@@ -27,7 +27,7 @@ impl From<std::io::Error> for ServiceError {
 pub fn load_modify_save<T>(
     mutate: impl FnOnce(&mut Vec<Todo>) -> Result<T, ServiceError>,
 ) -> Result<(Vec<Todo>, T), ServiceError> {
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(ServiceError::from)?;
+    let (mut todos, mtime) = storage::load_todos().map_err(ServiceError::from)?;
     let value = mutate(&mut todos)?;
     storage::check_conflict(&mtime).map_err(ServiceError::from)?;
     storage::save_todos(&todos).map_err(ServiceError::from)?;
@@ -70,17 +70,9 @@ fn validate_task_number(number: usize, total: usize) -> Result<usize, ServiceErr
 /// バリデーション: タスク番号の妥当性チェック
 pub fn validate_task_numbers(numbers: &[usize], total: usize) -> Result<(), ServiceError> {
     let mut seen = HashSet::with_capacity(numbers.len());
-    for number in numbers {
-        if *number == 0 {
-            return Err(ServiceError("Task number must be >= 1".to_string()));
-        }
-        if *number > total {
-            return Err(ServiceError(format!(
-                "Task {} not found (total: {})",
-                number, total
-            )));
-        }
-        if !seen.insert(*number) {
+    for &number in numbers {
+        validate_task_number(number, total)?;
+        if !seen.insert(number) {
             return Err(ServiceError(format!("Duplicate task number: {}", number)));
         }
     }
@@ -127,7 +119,7 @@ pub fn delete_task(number: usize) -> Result<String, ServiceError> {
 
 /// 全タスクを削除し、削除された件数を返す
 pub fn clear_tasks() -> Result<usize, ServiceError> {
-    let (todos, mtime) = storage::load_todos_with_timestamp().map_err(ServiceError::from)?;
+    let (todos, mtime) = storage::load_todos().map_err(ServiceError::from)?;
     let count = todos.len();
 
     if count == 0 {
@@ -269,7 +261,7 @@ mod tests {
     fn add_task_succeeds() {
         let _guard = StorageGuard::new("svc-add-ok");
         add_task("hello").expect("should succeed");
-        let todos = storage::load_todos().expect("load");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load");
         assert_eq!(todos.len(), 1);
         assert_eq!(todos[0].text, "hello");
     }
@@ -299,7 +291,7 @@ mod tests {
         add_task("task").expect("add");
         let text = delete_task(1).expect("delete");
         assert_eq!(text, "task");
-        let todos = storage::load_todos().expect("load");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load");
         assert!(todos.is_empty());
     }
 
@@ -310,7 +302,7 @@ mod tests {
         add_task("b").expect("add");
         let count = clear_tasks().expect("clear");
         assert_eq!(count, 2);
-        let todos = storage::load_todos().expect("load");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load");
         assert!(todos.is_empty());
     }
 
@@ -331,7 +323,7 @@ mod tests {
         add_task("c").expect("add");
         let count = delete_multiple(&[1, 3]).expect("delete_multiple");
         assert_eq!(count, 2);
-        let todos = storage::load_todos().expect("load");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load");
         assert_eq!(todos.len(), 1);
         assert_eq!(todos[0].text, "b");
     }
@@ -422,7 +414,7 @@ mod tests {
         for i in 0..3 {
             add_task(&format!("task {}", i)).expect("should succeed");
         }
-        let todos = storage::load_todos().expect("load");
+        let todos = storage::load_todos().map(|(t, _)| t).expect("load");
         assert_eq!(todos.len(), 3);
     }
 }

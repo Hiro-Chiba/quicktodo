@@ -82,7 +82,7 @@ fn parse_nonzero_number_argument(arguments: &Value) -> Result<usize, String> {
 fn tool_list(arguments: &Value) -> Result<String, String> {
     let status = parse_list_status(arguments)?;
     let path = storage::get_storage_path().map_err(|e| e.to_string())?;
-    let todos = storage::load_todos().map_err(|e| e.to_string())?;
+    let (todos, _) = storage::load_todos().map_err(|e| e.to_string())?;
 
     // Determine if local or global
     let home_dir = dirs::home_dir().ok_or("Home directory not found")?;
@@ -249,7 +249,7 @@ mod tests {
             .expect("should reorder");
         assert!(result.contains("Applied priority order to 2 task(s)."));
 
-        let todos = storage::load_todos().expect("load");
+        let (todos, _) = storage::load_todos().expect("load");
         let texts: Vec<&str> = todos.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(texts, vec!["D", "A", "C", "B"]);
         assert!(todos.last().expect("has element").completed);
