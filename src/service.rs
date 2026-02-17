@@ -35,6 +35,14 @@ pub fn load_modify_save<T>(
 }
 
 fn validate_text(text: &str) -> Result<(), ServiceError> {
+    if text.trim().is_empty() {
+        return Err(ServiceError("Text must not be empty".to_string()));
+    }
+    if text.chars().any(|c| c.is_control() && c != ' ') {
+        return Err(ServiceError(
+            "Text must not contain control characters".to_string(),
+        ));
+    }
     let char_count = text.chars().count();
     if char_count > MAX_TEXT_LENGTH {
         return Err(ServiceError(format!(
@@ -165,11 +173,13 @@ pub fn delete_multiple(numbers: &[usize]) -> Result<usize, ServiceError> {
     load_modify_save(|todos| {
         validate_task_numbers(numbers, todos.len())?;
 
-        let mut indices: Vec<usize> = numbers.iter().map(|n| n - 1).collect();
-        indices.sort_unstable_by(|a, b| b.cmp(a));
-        for index in indices {
-            todos.remove(index);
-        }
+        let remove_set: HashSet<usize> = numbers.iter().map(|n| n - 1).collect();
+        let mut i = 0;
+        todos.retain(|_| {
+            let keep = !remove_set.contains(&i);
+            i += 1;
+            keep
+        });
         Ok(())
     })?;
 
@@ -387,6 +397,19 @@ mod tests {
         let result = validate_text(&text);
         assert!(result.is_err());
         assert!(result.unwrap_err().0.contains("too long"));
+    }
+
+    #[test]
+    fn validate_text_rejects_empty_string() {
+        assert!(validate_text("").is_err());
+        assert!(validate_text("   ").is_err());
+    }
+
+    #[test]
+    fn validate_text_rejects_control_characters() {
+        assert!(validate_text("hello\nworld").is_err());
+        assert!(validate_text("tab\there").is_err());
+        assert!(validate_text("null\0char").is_err());
     }
 
     #[test]
