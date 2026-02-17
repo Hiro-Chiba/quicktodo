@@ -35,8 +35,12 @@ fn has_external_conflict(
 }
 
 impl App {
+    /// ストレージからタスクを読み込んでアプリケーション状態を初期化する
     pub fn new() -> Self {
-        let (todos, mtime) = storage::load_todos_with_timestamp().unwrap_or_default();
+        let (todos, mtime, load_error) = match storage::load_todos_with_timestamp() {
+            Ok((todos, mtime)) => (todos, mtime, None),
+            Err(e) => (Vec::new(), None, Some(format!("Load failed: {}", e))),
+        };
         let mut list_state = ListState::default();
         if !todos.is_empty() {
             list_state.select(Some(0));
@@ -51,10 +55,11 @@ impl App {
             last_modified: mtime,
             conflict_detected: false,
             show_detail: false,
-            save_error: None,
+            save_error: load_error,
         }
     }
 
+    /// 選択カーソルを1つ上に移動する
     pub fn move_up(&mut self) {
         if self.selected > 0 {
             self.selected -= 1;
@@ -62,6 +67,7 @@ impl App {
         }
     }
 
+    /// 選択カーソルを1つ下に移動する
     pub fn move_down(&mut self) {
         if !self.todos.is_empty() && self.selected < self.todos.len() - 1 {
             self.selected += 1;
@@ -69,6 +75,7 @@ impl App {
         }
     }
 
+    /// 選択中のタスクの完了状態をトグルして保存する
     pub fn toggle_selected(&mut self) {
         if let Some(todo) = self.todos.get_mut(self.selected) {
             todo.toggle();
@@ -76,6 +83,7 @@ impl App {
         }
     }
 
+    /// 選択中のタスクの重要フラグをトグルして保存する
     pub fn toggle_selected_important(&mut self) {
         if let Some(todo) = self.todos.get_mut(self.selected) {
             todo.toggle_important();
@@ -83,6 +91,7 @@ impl App {
         }
     }
 
+    /// 選択中のタスクを削除して保存する
     pub fn delete_selected(&mut self) {
         if !self.todos.is_empty() {
             self.todos.remove(self.selected);
@@ -98,16 +107,19 @@ impl App {
         }
     }
 
+    /// タスク追加モードに入り、入力バッファをクリアする
     pub fn start_adding(&mut self) {
         self.input_mode = InputMode::Adding;
         self.input_buffer.clear();
     }
 
+    /// タスク追加をキャンセルして通常モードに戻る
     pub fn cancel_adding(&mut self) {
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
     }
 
+    /// 入力バッファの内容でタスクを追加し、通常モードに戻る
     pub fn confirm_adding(&mut self) {
         let text = self.input_buffer.trim().to_string();
         if !text.is_empty() {
@@ -120,26 +132,31 @@ impl App {
         self.input_buffer.clear();
     }
 
+    /// 入力バッファに文字を追加する（最大文字数制限あり）
     pub fn input_char(&mut self, c: char) {
         if self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH {
             self.input_buffer.push(c);
         }
     }
 
+    /// 入力バッファの末尾1文字を削除する
     pub fn input_backspace(&mut self) {
         self.input_buffer.pop();
     }
 
+    /// 詳細ポップアップの表示/非表示をトグルする
     pub fn toggle_detail(&mut self) {
         if !self.todos.is_empty() {
             self.show_detail = !self.show_detail;
         }
     }
 
+    /// アプリケーションの終了フラグを立てる
     pub fn quit(&mut self) {
         self.should_quit = true;
     }
 
+    /// ストレージからタスクを再読み込みして表示を更新する
     pub fn reload(&mut self) {
         if let Ok((todos, mtime)) = storage::load_todos_with_timestamp() {
             let old_len = self.todos.len();
@@ -179,11 +196,12 @@ impl App {
                 self.save_error = None;
             }
             Err(e) => {
-                self.save_error = Some(e.to_string());
+                self.save_error = Some(format!("Save failed: {}", e));
             }
         }
     }
 
+    /// ローカル変更を優先して競合を解決する
     pub fn resolve_conflict_keep_local(&mut self) {
         // ローカル変更を優先して強制保存
         if let Ok(mtime) = storage::save_todos_with_timestamp(&self.todos) {
@@ -192,6 +210,7 @@ impl App {
         self.conflict_detected = false;
     }
 
+    /// ファイルから再読み込みして競合を解決する
     pub fn resolve_conflict_reload(&mut self) {
         // ファイルから再読み込み（ローカル変更を破棄）
         self.reload();

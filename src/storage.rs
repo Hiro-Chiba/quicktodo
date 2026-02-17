@@ -66,7 +66,7 @@ pub fn get_storage_path() -> io::Result<PathBuf> {
     Ok(path.clone())
 }
 
-/// ローカルストレージを初期化（カレントディレクトリに .tui-todo/ を作成）
+/// カレントディレクトリに `.tui-todo/` を作成してローカルストレージを初期化する
 pub fn init_local() -> io::Result<PathBuf> {
     let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
     fs::create_dir_all(&local_dir)?;
@@ -75,6 +75,7 @@ pub fn init_local() -> io::Result<PathBuf> {
     Ok(local_dir.join(STORAGE_FILENAME))
 }
 
+/// ストレージファイルの最終更新時刻を取得する
 pub fn get_modified_time() -> io::Result<Option<SystemTime>> {
     let path = get_storage_path()?;
     Ok(fs::metadata(&path).ok().and_then(|m| m.modified().ok()))
@@ -110,6 +111,7 @@ fn check_file_size(path: &std::path::Path) -> io::Result<()> {
     Ok(())
 }
 
+/// ストレージからタスク一覧を読み込む
 pub fn load_todos() -> io::Result<Vec<Todo>> {
     let path = get_storage_path()?;
 
@@ -158,6 +160,7 @@ fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// タスク一覧をストレージに保存する（アトミック書込）
 pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
     let path = get_storage_path()?;
     ensure_storage_dir(&path)?;

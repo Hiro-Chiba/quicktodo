@@ -33,6 +33,7 @@ struct JsonRpcError {
 
 const SERVER_NAME: &str = "tui-todo";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+const MAX_JSON_LINE_LENGTH: usize = 1_048_576; // 1MB
 
 pub fn run() -> anyhow::Result<()> {
     let stdin = io::stdin();
@@ -41,6 +42,26 @@ pub fn run() -> anyhow::Result<()> {
     for line in stdin.lock().lines() {
         let line = line?;
         if line.is_empty() {
+            continue;
+        }
+
+        if line.len() > MAX_JSON_LINE_LENGTH {
+            let response = JsonRpcResponse {
+                jsonrpc: "2.0".to_string(),
+                id: Value::Null,
+                result: None,
+                error: Some(JsonRpcError {
+                    code: -32700,
+                    message: format!(
+                        "Request too large ({} bytes, max {} bytes)",
+                        line.len(),
+                        MAX_JSON_LINE_LENGTH
+                    ),
+                }),
+            };
+            let response_json = serde_json::to_string(&response)?;
+            writeln!(stdout, "{}", response_json)?;
+            stdout.flush()?;
             continue;
         }
 
