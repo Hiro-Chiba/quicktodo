@@ -45,15 +45,14 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
             Style::default().fg(Color::Gray),
         )))]
     } else {
-        app.todos
-            .iter()
-            .map(|todo| {
-                ListItem::new(Line::from(Span::styled(
-                    format_todo_row(todo, row_width),
-                    todo_style(todo),
-                )))
-            })
-            .collect()
+        let mut items = Vec::with_capacity(app.todos.len());
+        for todo in &app.todos {
+            items.push(ListItem::new(Line::from(Span::styled(
+                format_todo_row(todo, row_width),
+                todo_style(todo),
+            ))));
+        }
+        items
     };
 
     let completed = app.todos.iter().filter(|t| t.completed).count();
@@ -147,16 +146,16 @@ fn selected_todo_style() -> Style {
 }
 
 fn format_todo_row(todo: &Todo, row_width: u16) -> String {
-    let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-    let prefix = if todo.important {
-        format!("{} [!] ", checkbox)
-    } else {
-        format!("{} ", checkbox)
-    };
-    let prefix_width = prefix.width() as u16;
+    let checkbox = if todo.completed { "[x] " } else { "[ ] " };
+    let important = if todo.important { "[!] " } else { "" };
+    let prefix_width = (checkbox.len() + important.len()) as u16;
     let text_width = row_width.saturating_sub(prefix_width);
     let text = truncate_middle(&todo.text, text_width);
-    format!("{}{}", prefix, text)
+    let mut buf = String::with_capacity(prefix_width as usize + text.len());
+    buf.push_str(checkbox);
+    buf.push_str(important);
+    buf.push_str(&text);
+    buf
 }
 
 fn take_prefix_by_width(text: &str, max_width: usize) -> String {
