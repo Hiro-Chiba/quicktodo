@@ -193,24 +193,23 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
     for line in content.lines() {
         let trimmed = line.trim();
 
-        if let Some(rest) = trimmed
+        let (rest, completed) = if let Some(r) = trimmed
             .strip_prefix("- [x] ")
             .or_else(|| trimmed.strip_prefix("- [X] "))
         {
-            let (important, text) = parse_importance(rest);
-            todos.push(Todo {
-                text: text.to_string(),
-                completed: true,
-                important,
-            });
-        } else if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
-            let (important, text) = parse_importance(rest);
-            todos.push(Todo {
-                text: text.to_string(),
-                completed: false,
-                important,
-            });
-        }
+            (r, true)
+        } else if let Some(r) = trimmed.strip_prefix("- [ ] ") {
+            (r, false)
+        } else {
+            continue;
+        };
+
+        let (important, text) = parse_importance(rest);
+        todos.push(Todo {
+            text: text.to_string(),
+            completed,
+            important,
+        });
     }
 
     todos

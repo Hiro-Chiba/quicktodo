@@ -141,21 +141,21 @@ mod tests {
 
     #[test]
     fn done_rejects_zero_index() {
-        let _guard = StorageGuard::new("cli");
+        let _guard = StorageGuard::new("cli-done-zero");
         let result = run_command(Command::Done { number: 0 });
         assert!(result.is_err());
     }
 
     #[test]
     fn delete_rejects_zero_index() {
-        let _guard = StorageGuard::new("cli");
+        let _guard = StorageGuard::new("cli-del-zero");
         let result = run_command(Command::Delete { number: 0 });
         assert!(result.is_err());
     }
 
     #[test]
     fn add_and_list_persist_tasks() {
-        let _guard = StorageGuard::new("cli");
+        let _guard = StorageGuard::new("cli-add-list");
 
         run_command(Command::Add {
             text: "task one".to_string(),
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn done_marks_task_as_completed() {
-        let _guard = StorageGuard::new("cli");
+        let _guard = StorageGuard::new("cli-done");
 
         run_command(Command::Add {
             text: "task one".to_string(),
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn delete_removes_selected_task() {
-        let _guard = StorageGuard::new("cli");
+        let _guard = StorageGuard::new("cli-del");
 
         run_command(Command::Add {
             text: "task one".to_string(),
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn clear_force_removes_all_tasks() {
-        let _guard = StorageGuard::new("cli");
+        let _guard = StorageGuard::new("cli-clear");
 
         run_command(Command::Add {
             text: "task one".to_string(),

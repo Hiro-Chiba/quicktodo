@@ -121,8 +121,8 @@ impl App {
 
     /// 入力バッファの内容でタスクを追加し、通常モードに戻る
     pub fn confirm_adding(&mut self) {
-        let text = self.input_buffer.trim().to_string();
-        if !text.is_empty() {
+        if !self.input_buffer.trim().is_empty() {
+            let text = self.input_buffer.trim().to_string();
             self.todos.push(Todo::new(text));
             self.selected = self.todos.len() - 1;
             self.list_state.select(Some(self.selected));
@@ -134,7 +134,10 @@ impl App {
 
     /// 入力バッファに文字を追加する（最大文字数制限あり）
     pub fn input_char(&mut self, c: char) {
-        if self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH {
+        // Fast path: バイト長 < MAX なら文字数も必ず MAX 未満（1文字 ≥ 1バイト）
+        if self.input_buffer.len() < crate::todo::MAX_TEXT_LENGTH
+            || self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH
+        {
             self.input_buffer.push(c);
         }
     }
