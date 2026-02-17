@@ -104,6 +104,17 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         return;
     }
 
+    // 詳細表示中はEsc/v/qで閉じる、それ以外は無視
+    if app.show_detail {
+        match code {
+            KeyCode::Esc | KeyCode::Char('v') | KeyCode::Char('q') => {
+                app.show_detail = false;
+            }
+            _ => {}
+        }
+        return;
+    }
+
     match app.input_mode {
         InputMode::Normal => match code {
             KeyCode::Char('q') => app.quit(),
@@ -112,6 +123,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Char('a') => app.start_adding(),
             KeyCode::Char('d') => app.delete_selected(),
             KeyCode::Char('!') => app.toggle_selected_important(),
+            KeyCode::Char('v') => app.toggle_detail(),
             KeyCode::Enter => app.toggle_selected(),
             _ => {}
         },
@@ -164,6 +176,7 @@ mod tests {
             should_quit: false,
             last_modified: None,
             conflict_detected: false,
+            show_detail: false,
         }
     }
 
