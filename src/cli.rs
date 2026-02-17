@@ -53,7 +53,7 @@ pub fn run_command(command: Command) -> anyhow::Result<()> {
         Command::Done { number } => mark_done(number),
         Command::Delete { number } => delete_task(number),
         Command::Clear { force } => clear_tasks(force),
-        Command::Mcp => unreachable!("Mcp is handled in main.rs"),
+        Command::Mcp => anyhow::bail!("Mcp command should be handled in main.rs"),
     }
 }
 

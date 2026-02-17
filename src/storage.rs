@@ -98,18 +98,16 @@ pub(crate) fn check_conflict(mtime: &Option<SystemTime>) -> io::Result<()> {
     Ok(())
 }
 
-fn check_file_size(path: &std::path::Path) -> io::Result<()> {
-    if let Ok(metadata) = fs::metadata(path) {
-        if metadata.len() > MAX_FILE_SIZE {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "File too large ({} bytes, max {} bytes)",
-                    metadata.len(),
-                    MAX_FILE_SIZE
-                ),
-            ));
-        }
+fn check_file_size(metadata: &fs::Metadata) -> io::Result<()> {
+    if metadata.len() > MAX_FILE_SIZE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "File too large ({} bytes, max {} bytes)",
+                metadata.len(),
+                MAX_FILE_SIZE
+            ),
+        ));
     }
     Ok(())
 }
@@ -117,29 +115,28 @@ fn check_file_size(path: &std::path::Path) -> io::Result<()> {
 /// ストレージからタスク一覧を読み込む
 pub(crate) fn load_todos() -> io::Result<Vec<Todo>> {
     let path = get_storage_path()?;
-
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-
-    check_file_size(&path)?;
+    let metadata = match fs::metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    check_file_size(&metadata)?;
     let content = fs::read_to_string(&path)?;
-    let todos = parse_markdown(&content);
-    Ok(todos)
+    Ok(parse_markdown(&content))
 }
 
 /// todosとタイムスタンプを単一パス解決で取得
 pub(crate) fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     let path = get_storage_path()?;
-
-    if !path.exists() {
-        return Ok((Vec::new(), None));
-    }
-
-    check_file_size(&path)?;
+    let metadata = match fs::metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), None)),
+        Err(e) => return Err(e),
+    };
+    check_file_size(&metadata)?;
     let content = fs::read_to_string(&path)?;
     let todos = parse_markdown(&content);
-    let mtime = fs::metadata(&path).ok().and_then(|m| m.modified().ok());
+    let mtime = metadata.modified().ok();
     Ok((todos, mtime))
 }
 
