@@ -11,6 +11,23 @@ use unicode_width::UnicodeWidthStr;
 use crate::app::{App, InputMode};
 use crate::todo::Todo;
 
+const HIGHLIGHT_SYMBOL: &str = "> ";
+const ELLIPSIS_WIDTH: usize = 3;
+const COMPLETED_IMPORTANT_COLOR: Color = Color::Rgb(130, 40, 40);
+const DETAIL_POPUP_MAX_WIDTH: u16 = 60;
+
+// コンフリクトダイアログ閾値
+const CONFLICT_DIALOG_MIN_WIDTH: u16 = 14;
+const CONFLICT_DIALOG_MIN_HEIGHT: u16 = 4;
+const CONFLICT_DIALOG_FULL_WIDTH: u16 = 48;
+const CONFLICT_DIALOG_FULL_HEIGHT: u16 = 9;
+const CONFLICT_DIALOG_COMPACT_WIDTH: u16 = 30;
+const CONFLICT_DIALOG_COMPACT_HEIGHT: u16 = 6;
+
+// 詳細ポップアップ閾値
+const DETAIL_POPUP_MIN_WIDTH: u16 = 10;
+const DETAIL_POPUP_MIN_HEIGHT: u16 = 5;
+
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -62,7 +79,7 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
     let list = List::new(items)
         .block(Block::default().borders(Borders::ALL).title(title))
         .highlight_style(selected_todo_style())
-        .highlight_symbol("> ");
+        .highlight_symbol(HIGHLIGHT_SYMBOL);
 
     frame.render_stateful_widget(list, area, &mut app.list_state);
 }
@@ -114,11 +131,11 @@ fn truncate_middle(text: &str, max_width: u16) -> String {
         return text.to_string();
     }
 
-    if max_width <= 3 {
+    if max_width <= ELLIPSIS_WIDTH {
         return ".".repeat(max_width);
     }
 
-    let keep = max_width - 3;
+    let keep = max_width - ELLIPSIS_WIDTH;
     let left_w = keep / 2;
     let right_w = keep - left_w;
 
@@ -130,7 +147,7 @@ fn truncate_middle(text: &str, max_width: u16) -> String {
 fn todo_style(todo: &Todo) -> Style {
     if todo.completed {
         if todo.important {
-            Style::default().fg(Color::Rgb(130, 40, 40))
+            Style::default().fg(COMPLETED_IMPORTANT_COLOR)
         } else {
             Style::default().fg(Color::DarkGray)
         }
@@ -384,12 +401,12 @@ fn draw_conflict_dialog(frame: &mut Frame) {
     let area = frame.area();
 
     // 端末が極端に小さい場合は描画しない
-    if area.width < 14 || area.height < 4 {
+    if area.width < CONFLICT_DIALOG_MIN_WIDTH || area.height < CONFLICT_DIALOG_MIN_HEIGHT {
         return;
     }
 
     // 画面サイズに応じて文言を縮退し、狭幅でも選択肢が見えるようにする
-    let (headline, options): (Line, Vec<Line>) = if area.width >= 48 && area.height >= 9 {
+    let (headline, options): (Line, Vec<Line>) = if area.width >= CONFLICT_DIALOG_FULL_WIDTH && area.height >= CONFLICT_DIALOG_FULL_HEIGHT {
         (
             Line::from(Span::styled(
                 "  File modified externally!",
@@ -403,7 +420,7 @@ fn draw_conflict_dialog(frame: &mut Frame) {
                 Line::from("  [q] Quit"),
             ],
         )
-    } else if area.width >= 30 && area.height >= 6 {
+    } else if area.width >= CONFLICT_DIALOG_COMPACT_WIDTH && area.height >= CONFLICT_DIALOG_COMPACT_HEIGHT {
         (
             Line::from(Span::styled(
                 "  File changed externally.",
@@ -469,7 +486,7 @@ fn draw_conflict_dialog(frame: &mut Frame) {
 
 fn draw_detail_popup(frame: &mut Frame, app: &App) {
     let area = frame.area();
-    if area.width < 10 || area.height < 5 {
+    if area.width < DETAIL_POPUP_MIN_WIDTH || area.height < DETAIL_POPUP_MIN_HEIGHT {
         return;
     }
 
@@ -525,7 +542,7 @@ fn draw_detail_popup(frame: &mut Frame, app: &App) {
     let dialog_height = (lines.len() as u16)
         .saturating_add(2)
         .min(area.height.saturating_sub(2));
-    let dialog_width = max_dialog_width.min(60);
+    let dialog_width = max_dialog_width.min(DETAIL_POPUP_MAX_WIDTH);
 
     let x = (area.width.saturating_sub(dialog_width)) / 2;
     let y = (area.height.saturating_sub(dialog_height)) / 2;
@@ -658,7 +675,7 @@ mod tests {
     #[test]
     fn completed_important_style_is_muted_red() {
         let style = todo_style(&todo("t", true, true));
-        assert_eq!(style.fg, Some(Color::Rgb(130, 40, 40)));
+        assert_eq!(style.fg, Some(COMPLETED_IMPORTANT_COLOR));
     }
 
     #[test]

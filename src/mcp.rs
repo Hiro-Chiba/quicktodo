@@ -389,7 +389,7 @@ fn tool_list(arguments: &Value) -> Result<String, String> {
 
     // Determine if local or global
     let home_dir = dirs::home_dir().ok_or("Home directory not found")?;
-    let global_dir = home_dir.join(".tui-todo");
+    let global_dir = home_dir.join(storage::STORAGE_DIR_NAME);
     let location = if !path.starts_with(global_dir) {
         "local"
     } else {

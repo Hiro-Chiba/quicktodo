@@ -11,6 +11,14 @@ use std::{cell::RefCell, thread_local};
 
 use crate::todo::Todo;
 
+pub(crate) const STORAGE_DIR_NAME: &str = ".tui-todo";
+pub(crate) const STORAGE_FILENAME: &str = "todos.md";
+
+#[cfg(unix)]
+pub(crate) const DIR_PERMISSIONS: u32 = 0o700;
+#[cfg(unix)]
+const FILE_PERMISSIONS: u32 = 0o600;
+
 /// キャッシュされたストレージパス（プロセス起動時に1回だけ解決）
 static CACHED_STORAGE_PATH: OnceLock<PathBuf> = OnceLock::new();
 
@@ -26,17 +34,17 @@ pub(crate) fn set_test_storage_path(path: Option<PathBuf>) {
 
 /// ストレージパスを解決（内部用）
 fn resolve_storage_path() -> io::Result<PathBuf> {
-    let local_dir = env::current_dir()?.join(".tui-todo");
+    let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
 
     // ローカルディレクトリが存在すればローカルを使用
     if local_dir.exists() {
-        return Ok(local_dir.join("todos.md"));
+        return Ok(local_dir.join(STORAGE_FILENAME));
     }
 
     // グローバルにフォールバック
     let home = dirs::home_dir()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Home directory not found"))?;
-    Ok(home.join(".tui-todo").join("todos.md"))
+    Ok(home.join(STORAGE_DIR_NAME).join(STORAGE_FILENAME))
 }
 
 /// ストレージパスを取得（キャッシュ付き、ローカル優先、グローバルフォールバック）
@@ -58,11 +66,11 @@ pub fn get_storage_path() -> io::Result<PathBuf> {
 
 /// ローカルストレージを初期化（カレントディレクトリに .tui-todo/ を作成）
 pub fn init_local() -> io::Result<PathBuf> {
-    let local_dir = env::current_dir()?.join(".tui-todo");
+    let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
     fs::create_dir_all(&local_dir)?;
     #[cfg(unix)]
-    fs::set_permissions(&local_dir, fs::Permissions::from_mode(0o700))?;
-    Ok(local_dir.join("todos.md"))
+    fs::set_permissions(&local_dir, fs::Permissions::from_mode(DIR_PERMISSIONS))?;
+    Ok(local_dir.join(STORAGE_FILENAME))
 }
 
 pub fn get_modified_time() -> io::Result<Option<SystemTime>> {
@@ -116,13 +124,13 @@ pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
         #[cfg(unix)]
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        fs::set_permissions(parent, fs::Permissions::from_mode(DIR_PERMISSIONS))?;
     }
 
     let content = to_markdown(todos);
     fs::write(&path, content)?;
     #[cfg(unix)]
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(FILE_PERMISSIONS))?;
     Ok(())
 }
 
@@ -133,13 +141,13 @@ pub fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
         #[cfg(unix)]
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        fs::set_permissions(parent, fs::Permissions::from_mode(DIR_PERMISSIONS))?;
     }
 
     let content = to_markdown(todos);
     fs::write(&path, &content)?;
     #[cfg(unix)]
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(FILE_PERMISSIONS))?;
 
     let mtime = fs::metadata(&path).ok().and_then(|m| m.modified().ok());
     Ok(mtime)
@@ -228,7 +236,7 @@ impl StorageGuard {
             nanos
         ));
         fs::create_dir_all(&dir).expect("failed to create temp dir");
-        let path = dir.join("todos.md");
+        let path = dir.join(STORAGE_FILENAME);
         set_test_storage_path(Some(path));
         Self { dir }
     }
