@@ -1,3 +1,5 @@
+pub const MAX_TEXT_LENGTH: usize = 1000;
+
 #[derive(Clone, Debug)]
 pub struct Todo {
     pub text: String,
@@ -20,6 +22,24 @@ impl Todo {
 
     pub fn toggle_important(&mut self) {
         self.important = !self.important;
+    }
+}
+
+#[cfg(test)]
+impl Todo {
+    pub fn test(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            completed: false,
+            important: false,
+        }
+    }
+    pub fn test_full(text: &str, completed: bool, important: bool) -> Self {
+        Self {
+            text: text.to_string(),
+            completed,
+            important,
+        }
     }
 }
 

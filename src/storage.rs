@@ -118,37 +118,40 @@ pub fn load_todos_with_timestamp() -> io::Result<(Vec<Todo>, Option<SystemTime>)
     Ok((todos, mtime))
 }
 
-pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
-    let path = get_storage_path()?;
-
+/// ストレージディレクトリを作成し権限を設定
+fn ensure_storage_dir(path: &std::path::Path) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
         #[cfg(unix)]
         fs::set_permissions(parent, fs::Permissions::from_mode(DIR_PERMISSIONS))?;
     }
+    Ok(())
+}
 
-    let content = to_markdown(todos);
-    fs::write(&path, content)?;
+/// 一時ファイル経由のアトミック書込（POSIX rename）
+fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
+    let tmp_path = path.with_extension("tmp");
+    fs::write(&tmp_path, content)?;
     #[cfg(unix)]
-    fs::set_permissions(&path, fs::Permissions::from_mode(FILE_PERMISSIONS))?;
+    fs::set_permissions(&tmp_path, fs::Permissions::from_mode(FILE_PERMISSIONS))?;
+    fs::rename(&tmp_path, path)?;
+    Ok(())
+}
+
+pub fn save_todos(todos: &[Todo]) -> io::Result<()> {
+    let path = get_storage_path()?;
+    ensure_storage_dir(&path)?;
+    let content = to_markdown(todos);
+    atomic_write(&path, &content)?;
     Ok(())
 }
 
 /// 保存してタイムスタンプを単一パス解決で返す
 pub fn save_todos_with_timestamp(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
     let path = get_storage_path()?;
-
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-        #[cfg(unix)]
-        fs::set_permissions(parent, fs::Permissions::from_mode(DIR_PERMISSIONS))?;
-    }
-
+    ensure_storage_dir(&path)?;
     let content = to_markdown(todos);
-    fs::write(&path, &content)?;
-    #[cfg(unix)]
-    fs::set_permissions(&path, fs::Permissions::from_mode(FILE_PERMISSIONS))?;
-
+    atomic_write(&path, &content)?;
     let mtime = fs::metadata(&path).ok().and_then(|m| m.modified().ok());
     Ok(mtime)
 }

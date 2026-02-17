@@ -21,6 +21,7 @@ pub struct App {
     pub last_modified: Option<SystemTime>,
     pub conflict_detected: bool,
     pub show_detail: bool,
+    pub save_error: Option<String>,
 }
 
 fn has_external_conflict(
@@ -50,6 +51,7 @@ impl App {
             last_modified: mtime,
             conflict_detected: false,
             show_detail: false,
+            save_error: None,
         }
     }
 
@@ -119,7 +121,9 @@ impl App {
     }
 
     pub fn input_char(&mut self, c: char) {
-        self.input_buffer.push(c);
+        if self.input_buffer.len() < crate::todo::MAX_TEXT_LENGTH {
+            self.input_buffer.push(c);
+        }
     }
 
     pub fn input_backspace(&mut self) {
@@ -169,8 +173,14 @@ impl App {
             return;
         }
 
-        if let Ok(mtime) = storage::save_todos_with_timestamp(&self.todos) {
-            self.last_modified = mtime;
+        match storage::save_todos_with_timestamp(&self.todos) {
+            Ok(mtime) => {
+                self.last_modified = mtime;
+                self.save_error = None;
+            }
+            Err(e) => {
+                self.save_error = Some(e.to_string());
+            }
         }
     }
 
@@ -193,14 +203,6 @@ impl App {
 mod tests {
     use super::*;
 
-    fn make_todo(text: &str) -> Todo {
-        Todo {
-            text: text.to_string(),
-            completed: false,
-            important: false,
-        }
-    }
-
     fn make_app_with(todos: Vec<Todo>, selected: usize) -> App {
         let mut list_state = ListState::default();
         let selected = if todos.is_empty() {
@@ -222,12 +224,13 @@ mod tests {
             last_modified: None,
             conflict_detected: false,
             show_detail: false,
+            save_error: None,
         }
     }
 
     #[test]
     fn move_down_stops_at_last_item() {
-        let mut app = make_app_with(vec![make_todo("a"), make_todo("b")], 0);
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
         app.move_down();
         app.move_down();
         assert_eq!(app.selected, 1);
@@ -236,7 +239,7 @@ mod tests {
 
     #[test]
     fn move_up_stops_at_first_item() {
-        let mut app = make_app_with(vec![make_todo("a"), make_todo("b")], 1);
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 1);
         app.move_up();
         app.move_up();
         assert_eq!(app.selected, 0);
@@ -310,7 +313,7 @@ mod tests {
 
     #[test]
     fn resolve_conflict_reload_clears_flag() {
-        let mut app = make_app_with(vec![make_todo("a")], 0);
+        let mut app = make_app_with(vec![Todo::test("a")], 0);
         app.conflict_detected = true;
         app.resolve_conflict_reload();
         assert!(!app.conflict_detected);

@@ -1,0 +1,439 @@
+mod tools;
+
+use std::io::{self, BufRead, Write};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+#[derive(Deserialize)]
+struct JsonRpcRequest {
+    #[allow(dead_code)]
+    jsonrpc: String,
+    id: Option<Value>,
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+#[derive(Serialize)]
+struct JsonRpcResponse {
+    jsonrpc: String,
+    id: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<JsonRpcError>,
+}
+
+#[derive(Serialize)]
+struct JsonRpcError {
+    code: i32,
+    message: String,
+}
+
+const SERVER_NAME: &str = "tui-todo";
+const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn run() -> anyhow::Result<()> {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.is_empty() {
+            continue;
+        }
+
+        let response = match serde_json::from_str::<JsonRpcRequest>(&line) {
+            Ok(request) => handle_request(request),
+            Err(e) => Some(JsonRpcResponse {
+                jsonrpc: "2.0".to_string(),
+                id: Value::Null,
+                result: None,
+                error: Some(JsonRpcError {
+                    code: -32700,
+                    message: format!("Parse error: {}", e),
+                }),
+            }),
+        };
+
+        // 通知（idなし）の場合はレスポンスを返さない
+        if let Some(response) = response {
+            let response_json = serde_json::to_string(&response)?;
+            writeln!(stdout, "{}", response_json)?;
+            stdout.flush()?;
+        }
+    }
+
+    Ok(())
+}
+
+fn handle_request(request: JsonRpcRequest) -> Option<JsonRpcResponse> {
+    // 通知（idなし）かリクエスト（idあり）かを判定
+    let is_notification = request.id.is_none();
+    let id = request.id.unwrap_or(Value::Null);
+
+    // 通知の処理（レスポンス不要）
+    if is_notification {
+        // notifications/* や unknown な通知は無視（エラーを返さない）
+        return None;
+    }
+
+    // リクエストの処理（レスポンス必要）
+    let result = match request.method.as_str() {
+        "initialize" => handle_initialize(),
+        "tools/list" => handle_tools_list(),
+        "tools/call" => handle_tools_call(&request.params),
+        _ => Err((-32601, format!("Method not found: {}", request.method))),
+    };
+
+    Some(match result {
+        Ok(value) => JsonRpcResponse {
+            jsonrpc: "2.0".to_string(),
+            id,
+            result: Some(value),
+            error: None,
+        },
+        Err((code, message)) => JsonRpcResponse {
+            jsonrpc: "2.0".to_string(),
+            id,
+            result: None,
+            error: Some(JsonRpcError { code, message }),
+        },
+    })
+}
+
+fn handle_initialize() -> Result<Value, (i32, String)> {
+    Ok(json!({
+        "protocolVersion": "2024-11-05",
+        "capabilities": {
+            "tools": {}
+        },
+        "serverInfo": {
+            "name": SERVER_NAME,
+            "version": SERVER_VERSION
+        }
+    }))
+}
+
+fn handle_tools_list() -> Result<Value, (i32, String)> {
+    Ok(json!({
+        "tools": [
+            {
+                "name": "tui_todo_add",
+                "description": "Add task",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "text": { "type": "string" }
+                    },
+                    "required": ["text"]
+                }
+            },
+            {
+                "name": "tui_todo_list",
+                "description": "List tasks with status",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "status": {
+                            "type": "string",
+                            "enum": ["all", "pending", "completed"]
+                        }
+                    }
+                }
+            },
+            {
+                "name": "tui_todo_toggle",
+                "description": "Toggle done/undone",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "number": { "type": "integer" }
+                    },
+                    "required": ["number"]
+                }
+            },
+            {
+                "name": "tui_todo_delete",
+                "description": "Delete task",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "number": { "type": "integer" }
+                    },
+                    "required": ["number"]
+                }
+            },
+            {
+                "name": "tui_todo_delete_multiple",
+                "description": "Delete multiple tasks atomically",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "numbers": {
+                            "type": "array",
+                            "items": { "type": "integer" }
+                        }
+                    },
+                    "required": ["numbers"]
+                }
+            },
+            {
+                "name": "tui_todo_init",
+                "description": "Init local storage",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {}
+                }
+            },
+            {
+                "name": "tui_todo_clear",
+                "description": "Delete all tasks",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {}
+                }
+            },
+            {
+                "name": "tui_todo_edit",
+                "description": "Edit task text",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "number": { "type": "integer" },
+                        "text": { "type": "string" }
+                    },
+                    "required": ["number", "text"]
+                }
+            },
+            {
+                "name": "tui_todo_toggle_important",
+                "description": "Toggle important flag",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "number": { "type": "integer" }
+                    },
+                    "required": ["number"]
+                }
+            },
+            {
+                "name": "tui_todo_toggle_multiple",
+                "description": "Toggle done/undone for multiple tasks atomically",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "numbers": {
+                            "type": "array",
+                            "items": { "type": "integer" }
+                        }
+                    },
+                    "required": ["numbers"]
+                }
+            },
+            {
+                "name": "tui_todo_apply_priority_order",
+                "description": "Apply AI-provided priority order (completed tasks stay at end)",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "ordered_numbers": {
+                            "type": "array",
+                            "items": { "type": "integer" }
+                        }
+                    },
+                    "required": ["ordered_numbers"]
+                }
+            }
+        ]
+    }))
+}
+
+fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
+    let name = params
+        .get("name")
+        .and_then(|v| v.as_str())
+        .ok_or((-32602, "Missing tool name".to_string()))?;
+
+    let arguments = params.get("arguments").unwrap_or(&Value::Null);
+
+    let result = tools::dispatch(name, arguments);
+
+    match result {
+        Ok(text) => Ok(json!({
+            "content": [
+                {
+                    "type": "text",
+                    "text": text
+                }
+            ]
+        })),
+        Err(e) => Ok(json!({
+            "content": [
+                {
+                    "type": "text",
+                    "text": format!("Error: {}", e)
+                }
+            ],
+            "isError": true
+        })),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response_text(value: &Value) -> &str {
+        value["content"][0]["text"]
+            .as_str()
+            .expect("content[0].text should be string")
+    }
+
+    #[test]
+    fn handle_request_ignores_notifications() {
+        let request = JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: None,
+            method: "initialize".to_string(),
+            params: Value::Null,
+        };
+
+        assert!(handle_request(request).is_none());
+    }
+
+    #[test]
+    fn handle_request_returns_method_not_found_error() {
+        let request = JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(json!(1)),
+            method: "unknown/method".to_string(),
+            params: Value::Null,
+        };
+
+        let response = handle_request(request).expect("request should return response");
+        let error = response.error.expect("error should exist");
+        assert_eq!(error.code, -32601);
+        assert!(error.message.contains("Method not found"));
+    }
+
+    #[test]
+    fn tools_list_contains_new_priority_tools() {
+        let value = handle_tools_list().expect("tools/list should succeed");
+        let tools = value["tools"].as_array().expect("tools should be array");
+        let names: Vec<&str> = tools
+            .iter()
+            .map(|t| t["name"].as_str().expect("tool name should be string"))
+            .collect();
+
+        assert!(names.contains(&"tui_todo_toggle_important"));
+        assert!(names.contains(&"tui_todo_apply_priority_order"));
+        assert!(names.contains(&"tui_todo_delete_multiple"));
+        assert!(names.contains(&"tui_todo_toggle_multiple"));
+
+        let list_tool = tools
+            .iter()
+            .find(|t| t["name"] == "tui_todo_list")
+            .expect("list tool should exist");
+        let status_enum = list_tool["inputSchema"]["properties"]["status"]["enum"]
+            .as_array()
+            .expect("status enum should be array");
+        assert_eq!(
+            status_enum,
+            &vec![json!("all"), json!("pending"), json!("completed")]
+        );
+    }
+
+    #[test]
+    fn tools_call_requires_name() {
+        let err = handle_tools_call(&json!({})).expect_err("missing name should fail");
+        assert_eq!(err.0, -32602);
+    }
+
+    #[test]
+    fn tools_call_unknown_tool_sets_is_error() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_unknown_tool",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Unknown tool"));
+    }
+
+    #[test]
+    fn tools_call_toggle_important_requires_number() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_toggle_important",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'number' argument"));
+    }
+
+    #[test]
+    fn tools_call_delete_multiple_requires_numbers() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_delete_multiple",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'numbers' argument"));
+    }
+
+    #[test]
+    fn tools_call_toggle_multiple_requires_numbers() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_toggle_multiple",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'numbers' argument"));
+    }
+
+    #[test]
+    fn tools_call_list_rejects_invalid_status() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_list",
+            "arguments": { "status": "invalid" }
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Invalid 'status' argument"));
+    }
+
+    #[test]
+    fn tools_call_priority_order_requires_integer_items() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_apply_priority_order",
+            "arguments": {
+                "ordered_numbers": [1, "x", 2]
+            }
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("ordered_numbers[1] must be an integer"));
+    }
+
+    #[test]
+    fn tools_call_priority_order_requires_argument() {
+        let value = handle_tools_call(&json!({
+            "name": "tui_todo_apply_priority_order",
+            "arguments": {}
+        }))
+        .expect("wrapper should return isError response");
+
+        assert_eq!(value["isError"], json!(true));
+        assert!(response_text(&value).contains("Missing 'ordered_numbers' argument"));
+    }
+}

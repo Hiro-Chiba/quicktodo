@@ -1,0 +1,381 @@
+use std::collections::HashSet;
+
+use crate::storage;
+use crate::todo::{Todo, MAX_TEXT_LENGTH};
+
+/// サービス層のエラー型
+/// - CLI側: anyhow::Errorへ自動変換（std::error::Error実装）
+/// - MCP側: .0でString取得
+#[derive(Debug)]
+pub struct ServiceError(pub String);
+
+impl std::fmt::Display for ServiceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ServiceError {}
+
+impl From<std::io::Error> for ServiceError {
+    fn from(e: std::io::Error) -> Self {
+        ServiceError(e.to_string())
+    }
+}
+
+/// load → mutate → conflict check → save の共通パターン
+pub fn load_modify_save<T>(
+    mutate: impl FnOnce(&mut Vec<Todo>) -> Result<T, ServiceError>,
+) -> Result<(Vec<Todo>, T), ServiceError> {
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(ServiceError::from)?;
+    let value = mutate(&mut todos)?;
+    storage::check_conflict(&mtime).map_err(ServiceError::from)?;
+    storage::save_todos(&todos).map_err(ServiceError::from)?;
+    Ok((todos, value))
+}
+
+fn validate_text(text: &str) -> Result<(), ServiceError> {
+    if text.len() > MAX_TEXT_LENGTH {
+        return Err(ServiceError(format!(
+            "Text too long ({} chars, max {})",
+            text.len(),
+            MAX_TEXT_LENGTH
+        )));
+    }
+    Ok(())
+}
+
+/// バリデーション: タスク番号の妥当性チェック
+pub fn validate_task_numbers(numbers: &[usize], total: usize) -> Result<(), ServiceError> {
+    let mut seen = HashSet::with_capacity(numbers.len());
+    for number in numbers {
+        if *number == 0 {
+            return Err(ServiceError("Task number must be >= 1".to_string()));
+        }
+        if *number > total {
+            return Err(ServiceError(format!(
+                "Task {} not found (total: {})",
+                number, total
+            )));
+        }
+        if !seen.insert(*number) {
+            return Err(ServiceError(format!("Duplicate task number: {}", number)));
+        }
+    }
+    Ok(())
+}
+
+pub fn add_task(text: &str) -> Result<(), ServiceError> {
+    validate_text(text)?;
+    load_modify_save(|todos| {
+        todos.push(Todo::new(text.to_string()));
+        Ok(())
+    })?;
+    Ok(())
+}
+
+pub fn toggle_task(number: usize) -> Result<(String, bool), ServiceError> {
+    if number == 0 {
+        return Err(ServiceError("Task number must be >= 1".to_string()));
+    }
+
+    let (todos, _) = load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(ServiceError(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            )));
+        }
+        todos[index].completed = !todos[index].completed;
+        Ok(())
+    })?;
+
+    let index = number - 1;
+    Ok((todos[index].text.clone(), todos[index].completed))
+}
+
+pub fn delete_task(number: usize) -> Result<String, ServiceError> {
+    if number == 0 {
+        return Err(ServiceError("Task number must be >= 1".to_string()));
+    }
+
+    let (_, removed_text) = load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(ServiceError(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            )));
+        }
+        let removed = todos.remove(index);
+        Ok(removed.text)
+    })?;
+
+    Ok(removed_text)
+}
+
+pub fn clear_tasks() -> Result<usize, ServiceError> {
+    let (todos, mtime) = storage::load_todos_with_timestamp().map_err(ServiceError::from)?;
+    let count = todos.len();
+
+    if count == 0 {
+        return Ok(0);
+    }
+
+    storage::check_conflict(&mtime).map_err(ServiceError::from)?;
+    storage::save_todos(&[]).map_err(ServiceError::from)?;
+    Ok(count)
+}
+
+pub fn edit_task(number: usize, new_text: &str) -> Result<String, ServiceError> {
+    if number == 0 {
+        return Err(ServiceError("Task number must be >= 1".to_string()));
+    }
+    validate_text(new_text)?;
+
+    let (_, old_text) = load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(ServiceError(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            )));
+        }
+        let old = todos[index].text.clone();
+        todos[index].text = new_text.to_string();
+        Ok(old)
+    })?;
+
+    Ok(old_text)
+}
+
+pub fn toggle_important(number: usize) -> Result<(String, bool), ServiceError> {
+    if number == 0 {
+        return Err(ServiceError("Task number must be >= 1".to_string()));
+    }
+
+    let (todos, _) = load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(ServiceError(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            )));
+        }
+        todos[index].important = !todos[index].important;
+        Ok(())
+    })?;
+
+    let index = number - 1;
+    Ok((todos[index].text.clone(), todos[index].important))
+}
+
+pub fn delete_multiple(numbers: &[usize]) -> Result<usize, ServiceError> {
+    if numbers.is_empty() {
+        return Ok(0);
+    }
+
+    let count = numbers.len();
+    load_modify_save(|todos| {
+        validate_task_numbers(numbers, todos.len())?;
+
+        let mut indices: Vec<usize> = numbers.iter().map(|n| n - 1).collect();
+        indices.sort_unstable_by(|a, b| b.cmp(a));
+        for index in indices {
+            todos.remove(index);
+        }
+        Ok(())
+    })?;
+
+    Ok(count)
+}
+
+pub fn toggle_multiple(numbers: &[usize]) -> Result<Vec<(String, bool)>, ServiceError> {
+    if numbers.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let (todos, _) = load_modify_save(|todos| {
+        validate_task_numbers(numbers, todos.len())?;
+        for number in numbers {
+            let index = *number - 1;
+            todos[index].completed = !todos[index].completed;
+        }
+        Ok(())
+    })?;
+
+    let results = numbers
+        .iter()
+        .map(|n| {
+            let index = n - 1;
+            (todos[index].text.clone(), todos[index].completed)
+        })
+        .collect();
+
+    Ok(results)
+}
+
+pub fn apply_priority_order(ordered_numbers: &[usize]) -> Result<usize, ServiceError> {
+    use std::collections::HashMap;
+
+    let (_, applied) = load_modify_save(|todos| {
+        validate_task_numbers(ordered_numbers, todos.len())?;
+        let ordered_indices: Vec<usize> = ordered_numbers.iter().map(|n| n - 1).collect();
+
+        // O(n) HashMap ルックアップで incomplete タスクのインデックスを管理
+        let mut incomplete_map: HashMap<usize, usize> = HashMap::with_capacity(todos.len());
+        let mut incomplete = Vec::new();
+        let mut complete = Vec::new();
+
+        for (i, todo) in todos.iter().cloned().enumerate() {
+            if todo.completed {
+                complete.push(todo);
+            } else {
+                incomplete_map.insert(i, incomplete.len());
+                incomplete.push(Some(todo));
+            }
+        }
+
+        let mut reordered = Vec::with_capacity(todos.len());
+
+        // ordered_indices から O(1) で incomplete タスクを取り出す
+        for index in &ordered_indices {
+            if let Some(&pos) = incomplete_map.get(index) {
+                if let Some(todo) = incomplete[pos].take() {
+                    reordered.push(todo);
+                }
+            }
+        }
+
+        let applied = reordered.len();
+
+        // 残りの incomplete タスク（順序維持）
+        reordered.extend(incomplete.into_iter().flatten());
+        reordered.extend(complete);
+        *todos = reordered;
+
+        Ok(applied)
+    })?;
+
+    Ok(applied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use storage::StorageGuard;
+
+    #[test]
+    fn add_task_validates_text_length() {
+        let _guard = StorageGuard::new("svc-add");
+        let long_text = "x".repeat(MAX_TEXT_LENGTH + 1);
+        let result = add_task(&long_text);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().0.contains("too long"));
+    }
+
+    #[test]
+    fn add_task_succeeds() {
+        let _guard = StorageGuard::new("svc-add-ok");
+        add_task("hello").expect("should succeed");
+        let todos = storage::load_todos().expect("load");
+        assert_eq!(todos.len(), 1);
+        assert_eq!(todos[0].text, "hello");
+    }
+
+    #[test]
+    fn edit_task_validates_text_length() {
+        let _guard = StorageGuard::new("svc-edit");
+        add_task("original").expect("add");
+        let long_text = "x".repeat(MAX_TEXT_LENGTH + 1);
+        let result = edit_task(1, &long_text);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().0.contains("too long"));
+    }
+
+    #[test]
+    fn toggle_task_works() {
+        let _guard = StorageGuard::new("svc-toggle");
+        add_task("task").expect("add");
+        let (text, completed) = toggle_task(1).expect("toggle");
+        assert_eq!(text, "task");
+        assert!(completed);
+    }
+
+    #[test]
+    fn delete_task_works() {
+        let _guard = StorageGuard::new("svc-delete");
+        add_task("task").expect("add");
+        let text = delete_task(1).expect("delete");
+        assert_eq!(text, "task");
+        let todos = storage::load_todos().expect("load");
+        assert!(todos.is_empty());
+    }
+
+    #[test]
+    fn clear_tasks_works() {
+        let _guard = StorageGuard::new("svc-clear");
+        add_task("a").expect("add");
+        add_task("b").expect("add");
+        let count = clear_tasks().expect("clear");
+        assert_eq!(count, 2);
+        let todos = storage::load_todos().expect("load");
+        assert!(todos.is_empty());
+    }
+
+    #[test]
+    fn toggle_important_works() {
+        let _guard = StorageGuard::new("svc-imp");
+        add_task("task").expect("add");
+        let (text, important) = toggle_important(1).expect("toggle");
+        assert_eq!(text, "task");
+        assert!(important);
+    }
+
+    #[test]
+    fn delete_multiple_works() {
+        let _guard = StorageGuard::new("svc-delmulti");
+        add_task("a").expect("add");
+        add_task("b").expect("add");
+        add_task("c").expect("add");
+        let count = delete_multiple(&[1, 3]).expect("delete_multiple");
+        assert_eq!(count, 2);
+        let todos = storage::load_todos().expect("load");
+        assert_eq!(todos.len(), 1);
+        assert_eq!(todos[0].text, "b");
+    }
+
+    #[test]
+    fn toggle_multiple_works() {
+        let _guard = StorageGuard::new("svc-togmulti");
+        add_task("a").expect("add");
+        add_task("b").expect("add");
+        let results = toggle_multiple(&[1, 2]).expect("toggle_multiple");
+        assert_eq!(results.len(), 2);
+        assert!(results[0].1); // completed
+        assert!(results[1].1); // completed
+    }
+
+    #[test]
+    fn validate_task_numbers_catches_zero() {
+        let result = validate_task_numbers(&[0], 5);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn validate_task_numbers_catches_out_of_range() {
+        let result = validate_task_numbers(&[6], 5);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn validate_task_numbers_catches_duplicates() {
+        let result = validate_task_numbers(&[1, 1], 5);
+        assert!(result.is_err());
+    }
+}

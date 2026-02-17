@@ -92,6 +92,11 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         return;
     }
 
+    // 任意キー押下時にsave_errorをクリア
+    if app.save_error.is_some() {
+        app.save_error = None;
+    }
+
     let code = key.code;
 
     // 競合ダイアログが表示されている場合は専用の入力処理
@@ -146,14 +151,6 @@ mod tests {
 
     use crate::todo::Todo;
 
-    fn make_todo(text: &str) -> Todo {
-        Todo {
-            text: text.to_string(),
-            completed: false,
-            important: false,
-        }
-    }
-
     fn make_app(todos: Vec<Todo>, mode: InputMode) -> App {
         make_app_with_selection(todos, mode, 0)
     }
@@ -179,6 +176,7 @@ mod tests {
             last_modified: None,
             conflict_detected: false,
             show_detail: false,
+            save_error: None,
         }
     }
 
@@ -251,7 +249,7 @@ mod tests {
     #[test]
     fn normal_mode_j_moves_down_with_tasks() {
         let mut app = make_app(
-            vec![make_todo("a"), make_todo("b"), make_todo("c")],
+            vec![Todo::test("a"), Todo::test("b"), Todo::test("c")],
             InputMode::Normal,
         );
         let key = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
@@ -262,7 +260,7 @@ mod tests {
     #[test]
     fn normal_mode_k_moves_up_with_tasks() {
         let mut app = make_app_with_selection(
-            vec![make_todo("a"), make_todo("b"), make_todo("c")],
+            vec![Todo::test("a"), Todo::test("b"), Todo::test("c")],
             InputMode::Normal,
             2,
         );

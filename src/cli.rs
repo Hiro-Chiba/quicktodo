@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 
+use crate::service;
 use crate::storage;
-use crate::todo::Todo;
 
 #[derive(Parser)]
 #[command(name = "tui-todo")]
@@ -70,11 +70,7 @@ fn show_path() -> anyhow::Result<()> {
 }
 
 fn add_task(text: &str) -> anyhow::Result<()> {
-    let (mut todos, mtime) = storage::load_todos_with_timestamp()?;
-    todos.push(Todo::new(text.to_string()));
-
-    storage::check_conflict(&mtime)?;
-    storage::save_todos(&todos)?;
+    service::add_task(text)?;
     println!("Added: {}", text);
     Ok(())
 }
@@ -95,56 +91,28 @@ fn list_tasks() -> anyhow::Result<()> {
 }
 
 fn mark_done(number: usize) -> anyhow::Result<()> {
-    if number == 0 {
-        anyhow::bail!("Task number must be >= 1");
-    }
-
-    let (mut todos, mtime) = storage::load_todos_with_timestamp()?;
-    let index = number - 1;
-
-    if index >= todos.len() {
-        anyhow::bail!("Task {} not found (total: {})", number, todos.len());
-    }
-
-    todos[index].completed = true;
-
-    storage::check_conflict(&mtime)?;
-    storage::save_todos(&todos)?;
-    println!("Done: {}", todos[index].text);
+    let (text, _) = service::toggle_task(number)?;
+    println!("Done: {}", text);
     Ok(())
 }
 
 fn delete_task(number: usize) -> anyhow::Result<()> {
-    if number == 0 {
-        anyhow::bail!("Task number must be >= 1");
-    }
-
-    let (mut todos, mtime) = storage::load_todos_with_timestamp()?;
-    let index = number - 1;
-
-    if index >= todos.len() {
-        anyhow::bail!("Task {} not found (total: {})", number, todos.len());
-    }
-
-    let removed = todos.remove(index);
-
-    storage::check_conflict(&mtime)?;
-    storage::save_todos(&todos)?;
-    println!("Deleted: {}", removed.text);
+    let text = service::delete_task(number)?;
+    println!("Deleted: {}", text);
     Ok(())
 }
 
 fn clear_tasks(force: bool) -> anyhow::Result<()> {
-    let (todos, mtime) = storage::load_todos_with_timestamp()?;
-    let count = todos.len();
-
-    if count == 0 {
-        println!("No tasks to clear.");
-        return Ok(());
-    }
-
-    // 確認プロンプト（--force でスキップ）
+    // 確認プロンプト（--force でスキップ）はCLI固有のため残す
     if !force {
+        let todos = storage::load_todos()?;
+        let count = todos.len();
+
+        if count == 0 {
+            println!("No tasks to clear.");
+            return Ok(());
+        }
+
         print!("Delete all {} task(s)? [y/N] ", count);
         std::io::Write::flush(&mut std::io::stdout())?;
 
@@ -157,9 +125,12 @@ fn clear_tasks(force: bool) -> anyhow::Result<()> {
         }
     }
 
-    storage::check_conflict(&mtime)?;
-    storage::save_todos(&[])?;
-    println!("Cleared {} task(s).", count);
+    let count = service::clear_tasks()?;
+    if count == 0 {
+        println!("No tasks to clear.");
+    } else {
+        println!("Cleared {} task(s).", count);
+    }
     Ok(())
 }
 
