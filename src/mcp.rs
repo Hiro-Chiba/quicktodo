@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -35,6 +36,29 @@ struct JsonRpcError {
 
 const SERVER_NAME: &str = "tui-todo";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 競合チェック：load時のmtimeと現在のmtimeを比較
+fn check_conflict(mtime: &Option<SystemTime>) -> Result<(), String> {
+    if let Some(last_mtime) = mtime {
+        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
+            if current_mtime > *last_mtime {
+                return Err("File was modified by another process. Please retry.".to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// load + 変更 + conflict check + save の共通パターン
+fn load_modify_save(
+    mutate: impl FnOnce(&mut Vec<Todo>) -> Result<(), String>,
+) -> Result<Vec<Todo>, String> {
+    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
+    mutate(&mut todos)?;
+    check_conflict(&mtime)?;
+    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+    Ok(todos)
+}
 
 pub fn run() -> anyhow::Result<()> {
     let stdin = io::stdin();
@@ -302,19 +326,10 @@ fn tool_add(arguments: &Value) -> Result<String, String> {
         .and_then(|v| v.as_str())
         .ok_or("Missing 'text' argument")?;
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    todos.push(Todo::new(text.to_string()));
-
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
-        }
-    }
-
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+    load_modify_save(|todos| {
+        todos.push(Todo::new(text.to_string()));
+        Ok(())
+    })?;
 
     Ok(format!("Added task: {}", text))
 }
@@ -402,7 +417,7 @@ fn tool_list(arguments: &Value) -> Result<String, String> {
         })
         .collect();
 
-    let mut lines = Vec::new();
+    let mut lines = Vec::with_capacity(filtered.len() + 1);
     for (i, todo) in filtered {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
         if todo.important {
@@ -442,30 +457,20 @@ fn tool_toggle(arguments: &Value) -> Result<String, String> {
         return Err("Task number must be >= 1".to_string());
     }
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    let index = number - 1;
-
-    if index >= todos.len() {
-        return Err(format!(
-            "Task {} not found (total: {})",
-            number,
-            todos.len()
-        ));
-    }
-
-    todos[index].completed = !todos[index].completed;
-
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
+    let todos = load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            ));
         }
-    }
+        todos[index].completed = !todos[index].completed;
+        Ok(())
+    })?;
 
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
-
+    let index = number - 1;
     if todos[index].completed {
         Ok(format!("Completed: {}", todos[index].text))
     } else {
@@ -483,31 +488,22 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
         return Err("Task number must be >= 1".to_string());
     }
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    let index = number - 1;
-
-    if index >= todos.len() {
-        return Err(format!(
-            "Task {} not found (total: {})",
-            number,
-            todos.len()
-        ));
-    }
-
-    let removed = todos.remove(index);
-
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
+    let mut removed_text = String::new();
+    load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            ));
         }
-    }
+        let removed = todos.remove(index);
+        removed_text = removed.text;
+        Ok(())
+    })?;
 
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
-
-    Ok(format!("Deleted: {}", removed.text))
+    Ok(format!("Deleted: {}", removed_text))
 }
 
 fn tool_delete_multiple(arguments: &Value) -> Result<String, String> {
@@ -516,25 +512,17 @@ fn tool_delete_multiple(arguments: &Value) -> Result<String, String> {
         return Ok("Deleted 0 task(s).".to_string());
     }
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    validate_task_numbers(&numbers, todos.len())?;
+    load_modify_save(|todos| {
+        validate_task_numbers(&numbers, todos.len())?;
 
-    let mut indices: Vec<usize> = numbers.iter().map(|n| n - 1).collect();
-    indices.sort_unstable_by(|a, b| b.cmp(a));
-    for index in indices {
-        todos.remove(index);
-    }
-
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
+        let mut indices: Vec<usize> = numbers.iter().map(|n| n - 1).collect();
+        indices.sort_unstable_by(|a, b| b.cmp(a));
+        for index in indices {
+            todos.remove(index);
         }
-    }
+        Ok(())
+    })?;
 
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
     Ok(format!("Deleted {} task(s).", numbers.len()))
 }
 
@@ -551,15 +539,7 @@ fn tool_clear() -> Result<String, String> {
         return Ok("No tasks to clear.".to_string());
     }
 
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
-        }
-    }
-
+    check_conflict(&mtime)?;
     storage::save_todos(&[]).map_err(|e| e.to_string())?;
     Ok(format!("Cleared {} task(s).", count))
 }
@@ -579,30 +559,20 @@ fn tool_edit(arguments: &Value) -> Result<String, String> {
         return Err("Task number must be >= 1".to_string());
     }
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    let index = number - 1;
-
-    if index >= todos.len() {
-        return Err(format!(
-            "Task {} not found (total: {})",
-            number,
-            todos.len()
-        ));
-    }
-
-    let old_text = todos[index].text.clone();
-    todos[index].text = text.to_string();
-
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
+    let mut old_text = String::new();
+    load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            ));
         }
-    }
-
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
+        old_text = todos[index].text.clone();
+        todos[index].text = text.to_string();
+        Ok(())
+    })?;
 
     Ok(format!("Edited: \"{}\" -> \"{}\"", old_text, text))
 }
@@ -617,30 +587,20 @@ fn tool_toggle_important(arguments: &Value) -> Result<String, String> {
         return Err("Task number must be >= 1".to_string());
     }
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    let index = number - 1;
-
-    if index >= todos.len() {
-        return Err(format!(
-            "Task {} not found (total: {})",
-            number,
-            todos.len()
-        ));
-    }
-
-    todos[index].important = !todos[index].important;
-
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
+    let todos = load_modify_save(|todos| {
+        let index = number - 1;
+        if index >= todos.len() {
+            return Err(format!(
+                "Task {} not found (total: {})",
+                number,
+                todos.len()
+            ));
         }
-    }
+        todos[index].important = !todos[index].important;
+        Ok(())
+    })?;
 
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
-
+    let index = number - 1;
     if todos[index].important {
         Ok(format!("Marked important: {}", todos[index].text))
     } else {
@@ -654,24 +614,15 @@ fn tool_toggle_multiple(arguments: &Value) -> Result<String, String> {
         return Ok("Toggled 0 task(s).".to_string());
     }
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    validate_task_numbers(&numbers, todos.len())?;
-
-    for number in &numbers {
-        let index = *number - 1;
-        todos[index].completed = !todos[index].completed;
-    }
-
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
+    load_modify_save(|todos| {
+        validate_task_numbers(&numbers, todos.len())?;
+        for number in &numbers {
+            let index = *number - 1;
+            todos[index].completed = !todos[index].completed;
         }
-    }
+        Ok(())
+    })?;
 
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
     Ok(format!("Toggled {} task(s).", numbers.len()))
 }
 
@@ -689,19 +640,12 @@ fn tool_apply_priority_order(arguments: &Value) -> Result<String, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    let applied = apply_priority_order(&mut todos, &ordered_numbers)?;
+    let mut applied = 0;
+    load_modify_save(|todos| {
+        applied = apply_priority_order(todos, &ordered_numbers)?;
+        Ok(())
+    })?;
 
-    // 競合チェック
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
-        }
-    }
-
-    storage::save_todos(&todos).map_err(|e| e.to_string())?;
     Ok(format!(
         "Applied priority order to {} task(s). Completed tasks kept at end.",
         applied
@@ -727,31 +671,40 @@ fn apply_priority_order(todos: &mut Vec<Todo>, ordered_numbers: &[usize]) -> Res
         ordered_indices.push(index);
     }
 
+    // O(n) HashMap ルックアップで incomplete タスクのインデックスを管理
+    let mut incomplete_map: HashMap<usize, usize> = HashMap::with_capacity(todos.len());
     let mut incomplete = Vec::new();
     let mut complete = Vec::new();
+
     for (i, todo) in todos.iter().cloned().enumerate() {
         if todo.completed {
             complete.push(todo);
         } else {
-            incomplete.push((i, todo));
+            incomplete_map.insert(i, incomplete.len());
+            incomplete.push(Some(todo));
         }
     }
 
-    let mut reordered = Vec::new();
-    for index in ordered_indices {
-        if let Some(pos) = incomplete
-            .iter()
-            .position(|(original_index, _)| *original_index == index)
-        {
-            let (_, todo) = incomplete.remove(pos);
-            reordered.push(todo);
+    let mut reordered = Vec::with_capacity(todos.len());
+
+    // ordered_indices から O(1) で incomplete タスクを取り出す
+    for index in &ordered_indices {
+        if let Some(&pos) = incomplete_map.get(index) {
+            if let Some(todo) = incomplete[pos].take() {
+                reordered.push(todo);
+            }
         }
     }
 
     let applied = reordered.len();
-    for (_, todo) in incomplete {
-        reordered.push(todo);
+
+    // 残りの incomplete タスク（順序維持）
+    for todo in incomplete {
+        if let Some(todo) = todo {
+            reordered.push(todo);
+        }
     }
+
     reordered.extend(complete);
     *todos = reordered;
 
