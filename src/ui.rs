@@ -115,6 +115,14 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(ref err) = app.save_error {
+        let msg = format!(" Save error: {} ", err);
+        let truncated = truncate_middle(&msg, area.width);
+        let line = Line::from(Span::styled(truncated, Style::default().fg(Color::Red)));
+        frame.render_widget(Paragraph::new(line), area);
+        return;
+    }
+
     let help_line = build_help_line(app.input_mode, app.conflict_detected, area.width);
     let help = Paragraph::new(help_line);
 
@@ -379,7 +387,7 @@ fn render_chip(
 ) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     spans.push(Span::styled("[", bracket_style));
-    spans.push(Span::styled(key.to_string(), key_style));
+    spans.push(Span::styled(key, key_style));
     if with_label && !label.is_empty() {
         spans.push(Span::styled(
             format!(" {}", label),
@@ -566,13 +574,6 @@ mod tests {
     use super::*;
     use ratatui::style::Modifier;
 
-    fn todo(text: &str, completed: bool, important: bool) -> Todo {
-        Todo {
-            text: text.to_string(),
-            completed,
-            important,
-        }
-    }
 
     fn line_text(line: &Line) -> String {
         line.spans
@@ -635,46 +636,46 @@ mod tests {
 
     #[test]
     fn format_todo_row_includes_important_marker() {
-        let row = format_todo_row(&todo("critical bug", false, true), 30);
+        let row = format_todo_row(&Todo::test_full("critical bug", false, true), 30);
         assert!(row.starts_with("[ ] [!] "));
         assert!(row.contains("critical bug"));
     }
 
     #[test]
     fn format_todo_row_uses_completed_checkbox() {
-        let row = format_todo_row(&todo("done task", true, false), 30);
+        let row = format_todo_row(&Todo::test_full("done task", true, false), 30);
         assert!(row.starts_with("[x] "));
     }
 
     #[test]
     fn format_todo_row_truncates_long_text_on_narrow_width() {
-        let row = format_todo_row(&todo("abcdefghijklmnop", false, false), 12);
+        let row = format_todo_row(&Todo::test_full("abcdefghijklmnop", false, false), 12);
         assert!(row.contains("..."), "row was: {}", row);
     }
 
     #[test]
     fn narrow_rows_keep_tasks_distinguishable() {
-        let row_a = format_todo_row(&todo("implement-login-flow-aaaaaaaa", false, false), 16);
-        let row_b = format_todo_row(&todo("implement-login-flow-bbbbbbbb", false, false), 16);
+        let row_a = format_todo_row(&Todo::test_full("implement-login-flow-aaaaaaaa", false, false), 16);
+        let row_b = format_todo_row(&Todo::test_full("implement-login-flow-bbbbbbbb", false, false), 16);
         assert_ne!(row_a, row_b);
     }
 
     #[test]
     fn important_style_is_red() {
-        let style = todo_style(&todo("t", false, true));
+        let style = todo_style(&Todo::test_full("t", false, true));
         assert_eq!(style.fg, Some(Color::Red));
         assert_eq!(style.add_modifier, Modifier::empty());
     }
 
     #[test]
     fn completed_style_is_dark_gray() {
-        let style = todo_style(&todo("t", true, false));
+        let style = todo_style(&Todo::test_full("t", true, false));
         assert_eq!(style.fg, Some(Color::DarkGray));
     }
 
     #[test]
     fn completed_important_style_is_muted_red() {
-        let style = todo_style(&todo("t", true, true));
+        let style = todo_style(&Todo::test_full("t", true, true));
         assert_eq!(style.fg, Some(COMPLETED_IMPORTANT_COLOR));
     }
 
