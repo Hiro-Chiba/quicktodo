@@ -1,6 +1,7 @@
 mod tools;
 
 use std::io::{self, BufRead, Write};
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -31,6 +32,26 @@ struct JsonRpcError {
     message: String,
 }
 
+impl JsonRpcResponse {
+    fn success(id: Value, result: Value) -> Self {
+        Self {
+            jsonrpc: "2.0".to_string(),
+            id,
+            result: Some(result),
+            error: None,
+        }
+    }
+
+    fn error(id: Value, code: i32, message: String) -> Self {
+        Self {
+            jsonrpc: "2.0".to_string(),
+            id,
+            result: None,
+            error: Some(JsonRpcError { code, message }),
+        }
+    }
+}
+
 const SERVER_NAME: &str = "tui-todo";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_JSON_LINE_LENGTH: usize = 1_048_576; // 1MB
@@ -46,19 +67,15 @@ pub fn run() -> anyhow::Result<()> {
         }
 
         if line.len() > MAX_JSON_LINE_LENGTH {
-            let response = JsonRpcResponse {
-                jsonrpc: "2.0".to_string(),
-                id: Value::Null,
-                result: None,
-                error: Some(JsonRpcError {
-                    code: -32700,
-                    message: format!(
-                        "Request too large ({} bytes, max {} bytes)",
-                        line.len(),
-                        MAX_JSON_LINE_LENGTH
-                    ),
-                }),
-            };
+            let response = JsonRpcResponse::error(
+                Value::Null,
+                -32700,
+                format!(
+                    "Request too large ({} bytes, max {} bytes)",
+                    line.len(),
+                    MAX_JSON_LINE_LENGTH
+                ),
+            );
             let response_json = serde_json::to_string(&response)?;
             writeln!(stdout, "{}", response_json)?;
             stdout.flush()?;
@@ -67,15 +84,11 @@ pub fn run() -> anyhow::Result<()> {
 
         let response = match serde_json::from_str::<JsonRpcRequest>(&line) {
             Ok(request) => handle_request(request),
-            Err(e) => Some(JsonRpcResponse {
-                jsonrpc: "2.0".to_string(),
-                id: Value::Null,
-                result: None,
-                error: Some(JsonRpcError {
-                    code: -32700,
-                    message: format!("Parse error: {}", e),
-                }),
-            }),
+            Err(e) => Some(JsonRpcResponse::error(
+                Value::Null,
+                -32700,
+                format!("Parse error: {}", e),
+            )),
         };
 
         // 通知（idなし）の場合はレスポンスを返さない
@@ -109,23 +122,13 @@ fn handle_request(request: JsonRpcRequest) -> Option<JsonRpcResponse> {
     };
 
     Some(match result {
-        Ok(value) => JsonRpcResponse {
-            jsonrpc: "2.0".to_string(),
-            id,
-            result: Some(value),
-            error: None,
-        },
-        Err((code, message)) => JsonRpcResponse {
-            jsonrpc: "2.0".to_string(),
-            id,
-            result: None,
-            error: Some(JsonRpcError { code, message }),
-        },
+        Ok(value) => JsonRpcResponse::success(id, value),
+        Err((code, message)) => JsonRpcResponse::error(id, code, message),
     })
 }
 
-fn handle_initialize() -> Result<Value, (i32, String)> {
-    Ok(json!({
+static INITIALIZE_RESULT: LazyLock<Value> = LazyLock::new(|| {
+    json!({
         "protocolVersion": "2024-11-05",
         "capabilities": {
             "tools": {}
@@ -134,11 +137,11 @@ fn handle_initialize() -> Result<Value, (i32, String)> {
             "name": SERVER_NAME,
             "version": SERVER_VERSION
         }
-    }))
-}
+    })
+});
 
-fn handle_tools_list() -> Result<Value, (i32, String)> {
-    Ok(json!({
+static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
+    json!({
         "tools": [
             {
                 "name": "tui_todo_add",
@@ -268,7 +271,15 @@ fn handle_tools_list() -> Result<Value, (i32, String)> {
                 }
             }
         ]
-    }))
+    })
+});
+
+fn handle_initialize() -> Result<Value, (i32, String)> {
+    Ok(INITIALIZE_RESULT.clone())
+}
+
+fn handle_tools_list() -> Result<Value, (i32, String)> {
+    Ok(TOOLS_LIST_RESULT.clone())
 }
 
 fn handle_tools_call(params: &Value) -> Result<Value, (i32, String)> {
