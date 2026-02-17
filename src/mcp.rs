@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
-use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -37,27 +36,15 @@ struct JsonRpcError {
 const SERVER_NAME: &str = "tui-todo";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// 競合チェック：load時のmtimeと現在のmtimeを比較
-fn check_conflict(mtime: &Option<SystemTime>) -> Result<(), String> {
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = storage::get_modified_time() {
-            if current_mtime > *last_mtime {
-                return Err("File was modified by another process. Please retry.".to_string());
-            }
-        }
-    }
-    Ok(())
-}
-
 /// load + 変更 + conflict check + save の共通パターン
-fn load_modify_save(
-    mutate: impl FnOnce(&mut Vec<Todo>) -> Result<(), String>,
-) -> Result<Vec<Todo>, String> {
+fn load_modify_save<T>(
+    mutate: impl FnOnce(&mut Vec<Todo>) -> Result<T, String>,
+) -> Result<(Vec<Todo>, T), String> {
     let (mut todos, mtime) = storage::load_todos_with_timestamp().map_err(|e| e.to_string())?;
-    mutate(&mut todos)?;
-    check_conflict(&mtime)?;
+    let value = mutate(&mut todos)?;
+    storage::check_conflict(&mtime).map_err(|e| e.to_string())?;
     storage::save_todos(&todos).map_err(|e| e.to_string())?;
-    Ok(todos)
+    Ok((todos, value))
 }
 
 pub fn run() -> anyhow::Result<()> {
@@ -329,9 +316,8 @@ fn tool_add(arguments: &Value) -> Result<String, String> {
     load_modify_save(|todos| {
         todos.push(Todo::new(text.to_string()));
         Ok(())
-    })?;
-
-    Ok(format!("Added task: {}", text))
+    })
+    .map(|_| format!("Added task: {}", text))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -367,6 +353,17 @@ fn parse_number_list_argument(arguments: &Value, key: &str) -> Result<Vec<usize>
                 .ok_or_else(|| format!("{}[{}] must be an integer", key, i))
         })
         .collect()
+}
+
+fn parse_nonzero_number_argument(arguments: &Value) -> Result<usize, String> {
+    let number = arguments
+        .get("number")
+        .and_then(|v| v.as_u64())
+        .ok_or("Missing 'number' argument")? as usize;
+    if number == 0 {
+        return Err("Task number must be >= 1".to_string());
+    }
+    Ok(number)
 }
 
 fn validate_task_numbers(numbers: &[usize], total: usize) -> Result<(), String> {
@@ -448,16 +445,9 @@ fn tool_list(arguments: &Value) -> Result<String, String> {
 }
 
 fn tool_toggle(arguments: &Value) -> Result<String, String> {
-    let number = arguments
-        .get("number")
-        .and_then(|v| v.as_u64())
-        .ok_or("Missing 'number' argument")? as usize;
+    let number = parse_nonzero_number_argument(arguments)?;
 
-    if number == 0 {
-        return Err("Task number must be >= 1".to_string());
-    }
-
-    let todos = load_modify_save(|todos| {
+    let (todos, _) = load_modify_save(|todos| {
         let index = number - 1;
         if index >= todos.len() {
             return Err(format!(
@@ -479,17 +469,9 @@ fn tool_toggle(arguments: &Value) -> Result<String, String> {
 }
 
 fn tool_delete(arguments: &Value) -> Result<String, String> {
-    let number = arguments
-        .get("number")
-        .and_then(|v| v.as_u64())
-        .ok_or("Missing 'number' argument")? as usize;
+    let number = parse_nonzero_number_argument(arguments)?;
 
-    if number == 0 {
-        return Err("Task number must be >= 1".to_string());
-    }
-
-    let mut removed_text = String::new();
-    load_modify_save(|todos| {
+    let (_, removed_text) = load_modify_save(|todos| {
         let index = number - 1;
         if index >= todos.len() {
             return Err(format!(
@@ -499,8 +481,7 @@ fn tool_delete(arguments: &Value) -> Result<String, String> {
             ));
         }
         let removed = todos.remove(index);
-        removed_text = removed.text;
-        Ok(())
+        Ok(removed.text)
     })?;
 
     Ok(format!("Deleted: {}", removed_text))
@@ -521,9 +502,8 @@ fn tool_delete_multiple(arguments: &Value) -> Result<String, String> {
             todos.remove(index);
         }
         Ok(())
-    })?;
-
-    Ok(format!("Deleted {} task(s).", numbers.len()))
+    })
+    .map(|_| format!("Deleted {} task(s).", numbers.len()))
 }
 
 fn tool_init() -> Result<String, String> {
@@ -539,28 +519,20 @@ fn tool_clear() -> Result<String, String> {
         return Ok("No tasks to clear.".to_string());
     }
 
-    check_conflict(&mtime)?;
+    storage::check_conflict(&mtime).map_err(|e| e.to_string())?;
     storage::save_todos(&[]).map_err(|e| e.to_string())?;
     Ok(format!("Cleared {} task(s).", count))
 }
 
 fn tool_edit(arguments: &Value) -> Result<String, String> {
-    let number = arguments
-        .get("number")
-        .and_then(|v| v.as_u64())
-        .ok_or("Missing 'number' argument")? as usize;
+    let number = parse_nonzero_number_argument(arguments)?;
 
     let text = arguments
         .get("text")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'text' argument")?;
 
-    if number == 0 {
-        return Err("Task number must be >= 1".to_string());
-    }
-
-    let mut old_text = String::new();
-    load_modify_save(|todos| {
+    let (_, old_text) = load_modify_save(|todos| {
         let index = number - 1;
         if index >= todos.len() {
             return Err(format!(
@@ -569,25 +541,18 @@ fn tool_edit(arguments: &Value) -> Result<String, String> {
                 todos.len()
             ));
         }
-        old_text = todos[index].text.clone();
+        let old = todos[index].text.clone();
         todos[index].text = text.to_string();
-        Ok(())
+        Ok(old)
     })?;
 
     Ok(format!("Edited: \"{}\" -> \"{}\"", old_text, text))
 }
 
 fn tool_toggle_important(arguments: &Value) -> Result<String, String> {
-    let number = arguments
-        .get("number")
-        .and_then(|v| v.as_u64())
-        .ok_or("Missing 'number' argument")? as usize;
+    let number = parse_nonzero_number_argument(arguments)?;
 
-    if number == 0 {
-        return Err("Task number must be >= 1".to_string());
-    }
-
-    let todos = load_modify_save(|todos| {
+    let (todos, _) = load_modify_save(|todos| {
         let index = number - 1;
         if index >= todos.len() {
             return Err(format!(
@@ -621,9 +586,8 @@ fn tool_toggle_multiple(arguments: &Value) -> Result<String, String> {
             todos[index].completed = !todos[index].completed;
         }
         Ok(())
-    })?;
-
-    Ok(format!("Toggled {} task(s).", numbers.len()))
+    })
+    .map(|_| format!("Toggled {} task(s).", numbers.len()))
 }
 
 fn tool_apply_priority_order(arguments: &Value) -> Result<String, String> {
@@ -640,10 +604,8 @@ fn tool_apply_priority_order(arguments: &Value) -> Result<String, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    let mut applied = 0;
-    load_modify_save(|todos| {
-        applied = apply_priority_order(todos, &ordered_numbers)?;
-        Ok(())
+    let (_, applied) = load_modify_save(|todos| {
+        apply_priority_order(todos, &ordered_numbers)
     })?;
 
     Ok(format!(
@@ -653,23 +615,8 @@ fn tool_apply_priority_order(arguments: &Value) -> Result<String, String> {
 }
 
 fn apply_priority_order(todos: &mut Vec<Todo>, ordered_numbers: &[usize]) -> Result<usize, String> {
-    let total = todos.len();
-    let mut seen = HashSet::new();
-    let mut ordered_indices = Vec::with_capacity(ordered_numbers.len());
-
-    for number in ordered_numbers {
-        if *number == 0 {
-            return Err("Task number must be >= 1".to_string());
-        }
-        if *number > total {
-            return Err(format!("Task {} not found (total: {})", number, total));
-        }
-        let index = number - 1;
-        if !seen.insert(index) {
-            return Err(format!("Duplicate task number: {}", number));
-        }
-        ordered_indices.push(index);
-    }
+    validate_task_numbers(ordered_numbers, todos.len())?;
+    let ordered_indices: Vec<usize> = ordered_numbers.iter().map(|n| n - 1).collect();
 
     // O(n) HashMap ルックアップで incomplete タスクのインデックスを管理
     let mut incomplete_map: HashMap<usize, usize> = HashMap::with_capacity(todos.len());
@@ -699,11 +646,7 @@ fn apply_priority_order(todos: &mut Vec<Todo>, ordered_numbers: &[usize]) -> Res
     let applied = reordered.len();
 
     // 残りの incomplete タスク（順序維持）
-    for todo in incomplete {
-        if let Some(todo) = todo {
-            reordered.push(todo);
-        }
-    }
+    reordered.extend(incomplete.into_iter().flatten());
 
     reordered.extend(complete);
     *todos = reordered;
@@ -714,37 +657,7 @@ fn apply_priority_order(todos: &mut Vec<Todo>, ordered_numbers: &[usize]) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    struct StorageGuard {
-        dir: PathBuf,
-    }
-
-    impl StorageGuard {
-        fn new() -> Self {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("system time before unix epoch")
-                .as_nanos();
-            let dir = std::env::temp_dir().join(format!(
-                "tui-todo-mcp-unit-{}-{}",
-                std::process::id(),
-                nanos
-            ));
-            std::fs::create_dir_all(&dir).expect("failed to create temp dir");
-            let path = dir.join("todos.md");
-            storage::set_test_storage_path(Some(path));
-            Self { dir }
-        }
-    }
-
-    impl Drop for StorageGuard {
-        fn drop(&mut self) {
-            storage::set_test_storage_path(None);
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
+    use storage::StorageGuard;
 
     fn make(text: &str, completed: bool) -> Todo {
         Todo {
@@ -939,7 +852,7 @@ mod tests {
 
     #[test]
     fn mcp_tools_happy_path_flow() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
 
         let add_a = tool_add(&json!({ "text": "A task" })).expect("add should succeed");
         assert!(add_a.contains("Added task"));
@@ -976,7 +889,7 @@ mod tests {
 
     #[test]
     fn tool_apply_priority_order_accepts_empty_array_as_noop() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
 
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
         tool_add(&json!({ "text": "B task" })).expect("add should succeed");
@@ -992,7 +905,7 @@ mod tests {
 
     #[test]
     fn tool_delete_multiple_removes_requested_tasks_atomically() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
         tool_add(&json!({ "text": "B task" })).expect("add should succeed");
         tool_add(&json!({ "text": "C task" })).expect("add should succeed");
@@ -1008,7 +921,7 @@ mod tests {
 
     #[test]
     fn tool_delete_multiple_keeps_data_unchanged_on_invalid_input() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
         tool_add(&json!({ "text": "B task" })).expect("add should succeed");
 
@@ -1021,7 +934,7 @@ mod tests {
 
     #[test]
     fn tool_toggle_multiple_toggles_targets() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
         tool_add(&json!({ "text": "B task" })).expect("add should succeed");
         tool_add(&json!({ "text": "C task" })).expect("add should succeed");
@@ -1037,7 +950,7 @@ mod tests {
 
     #[test]
     fn tool_delete_multiple_accepts_empty_array_as_noop() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
 
         let before = tool_list(&Value::Null).expect("list should succeed");
@@ -1050,7 +963,7 @@ mod tests {
 
     #[test]
     fn tool_toggle_multiple_accepts_empty_array_as_noop() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
 
         let before = tool_list(&Value::Null).expect("list should succeed");
@@ -1063,7 +976,7 @@ mod tests {
 
     #[test]
     fn tool_list_supports_pending_and_completed_filters() {
-        let _guard = StorageGuard::new();
+        let _guard = StorageGuard::new("mcp");
         tool_add(&json!({ "text": "A task" })).expect("add should succeed");
         tool_add(&json!({ "text": "B task" })).expect("add should succeed");
         tool_add(&json!({ "text": "C task" })).expect("add should succeed");
