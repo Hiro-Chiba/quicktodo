@@ -9,6 +9,7 @@ use crate::todo::Todo;
 pub enum InputMode {
     Normal,
     Adding,
+    Editing,
 }
 
 pub struct App {
@@ -156,6 +157,35 @@ impl App {
     /// 入力バッファの末尾1文字を削除する
     pub fn input_backspace(&mut self) {
         self.input_buffer.pop();
+        self.needs_redraw = true;
+    }
+
+    /// タスク編集モードに入り、選択中タスクのテキストを入力バッファにコピーする
+    pub fn start_editing(&mut self) {
+        if !self.todos.is_empty() {
+            self.input_buffer = self.todos[self.selected].text.clone();
+            self.input_mode = InputMode::Editing;
+            self.needs_redraw = true;
+        }
+    }
+
+    /// 入力バッファの内容でタスクテキストを更新し、通常モードに戻る
+    pub fn confirm_editing(&mut self) {
+        if !self.input_buffer.trim().is_empty() {
+            if let Some(todo) = self.todos.get_mut(self.selected) {
+                todo.text = self.input_buffer.trim().to_string();
+                self.save();
+            }
+        }
+        self.input_mode = InputMode::Normal;
+        self.input_buffer.clear();
+        self.needs_redraw = true;
+    }
+
+    /// タスク編集をキャンセルして通常モードに戻る
+    pub fn cancel_editing(&mut self) {
+        self.input_mode = InputMode::Normal;
+        self.input_buffer.clear();
         self.needs_redraw = true;
     }
 
@@ -375,6 +405,59 @@ mod tests {
     }
 
     #[test]
+    fn start_editing_copies_task_text_to_buffer() {
+        let mut app = make_app_with(vec![Todo::test("hello"), Todo::test("world")], 1);
+        app.start_editing();
+        assert_eq!(app.input_mode, InputMode::Editing);
+        assert_eq!(app.input_buffer, "world");
+        assert!(app.needs_redraw);
+    }
+
+    #[test]
+    fn start_editing_on_empty_list_is_noop() {
+        let mut app = make_app_with(vec![], 0);
+        app.start_editing();
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.input_buffer, "");
+        assert!(!app.needs_redraw);
+    }
+
+    #[test]
+    fn confirm_editing_updates_task_text() {
+        let mut app = make_app_with(vec![Todo::test("old text")], 0);
+        app.input_mode = InputMode::Editing;
+        app.input_buffer = "new text".to_string();
+        app.confirm_editing();
+        assert_eq!(app.todos[0].text, "new text");
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.input_buffer, "");
+        assert!(app.needs_redraw);
+    }
+
+    #[test]
+    fn confirm_editing_blank_input_does_not_update() {
+        let mut app = make_app_with(vec![Todo::test("original")], 0);
+        app.input_mode = InputMode::Editing;
+        app.input_buffer = "   ".to_string();
+        app.confirm_editing();
+        assert_eq!(app.todos[0].text, "original");
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.input_buffer, "");
+    }
+
+    #[test]
+    fn cancel_editing_preserves_original_text() {
+        let mut app = make_app_with(vec![Todo::test("keep me")], 0);
+        app.input_mode = InputMode::Editing;
+        app.input_buffer = "changed".to_string();
+        app.cancel_editing();
+        assert_eq!(app.todos[0].text, "keep me");
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.input_buffer, "");
+        assert!(app.needs_redraw);
+    }
+
+    #[test]
     fn needs_redraw_set_on_state_changes() {
         let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
         assert!(!app.needs_redraw);
@@ -404,6 +487,20 @@ mod tests {
         app.needs_redraw = false;
 
         app.toggle_detail();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.start_editing();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.cancel_editing();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.start_editing();
+        app.needs_redraw = false;
+        app.confirm_editing();
         assert!(app.needs_redraw);
         app.needs_redraw = false;
 
