@@ -152,6 +152,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Char('j') | KeyCode::Down => app.move_down(),
             KeyCode::Char('k') | KeyCode::Up => app.move_up(),
             KeyCode::Char('a') => app.start_adding(),
+            KeyCode::Char('e') => app.start_editing(),
             KeyCode::Char('d') => app.delete_selected(),
             KeyCode::Char('!') => app.toggle_selected_important(),
             KeyCode::Char('v') => app.toggle_detail(),
@@ -161,6 +162,13 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         InputMode::Adding => match code {
             KeyCode::Enter => app.confirm_adding(),
             KeyCode::Esc => app.cancel_adding(),
+            KeyCode::Backspace => app.input_backspace(),
+            KeyCode::Char(c) => app.input_char(c),
+            _ => {}
+        },
+        InputMode::Editing => match code {
+            KeyCode::Enter => app.confirm_editing(),
+            KeyCode::Esc => app.cancel_editing(),
             KeyCode::Backspace => app.input_backspace(),
             KeyCode::Char(c) => app.input_char(c),
             _ => {}
@@ -308,6 +316,53 @@ mod tests {
         let key = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE);
         handle_key(&mut app, &key);
         assert!(app.todos.is_empty());
+    }
+
+    #[test]
+    fn normal_mode_e_starts_editing() {
+        let mut app = make_app(vec![Todo::test("task")], InputMode::Normal);
+        let key = KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.input_mode, InputMode::Editing);
+        assert_eq!(app.input_buffer, "task");
+    }
+
+    #[test]
+    fn editing_mode_char_updates_input_buffer() {
+        let mut app = make_app(vec![Todo::test("task")], InputMode::Editing);
+        app.input_buffer = "tas".to_string();
+        let key = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.input_buffer, "task");
+    }
+
+    #[test]
+    fn editing_mode_backspace_removes_last_char() {
+        let mut app = make_app(vec![Todo::test("task")], InputMode::Editing);
+        app.input_buffer = "task".to_string();
+        let key = KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.input_buffer, "tas");
+    }
+
+    #[test]
+    fn editing_mode_esc_cancels() {
+        let mut app = make_app(vec![Todo::test("task")], InputMode::Editing);
+        app.input_buffer = "changed".to_string();
+        let key = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.todos[0].text, "task");
+    }
+
+    #[test]
+    fn editing_mode_enter_confirms() {
+        let mut app = make_app(vec![Todo::test("old")], InputMode::Editing);
+        app.input_buffer = "new".to_string();
+        let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        handle_key(&mut app, &key);
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert_eq!(app.todos[0].text, "new");
     }
 
     #[test]

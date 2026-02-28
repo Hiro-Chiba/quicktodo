@@ -90,11 +90,15 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
     let (title, text): (&str, &str) = match app.input_mode {
         InputMode::Normal => ("Input", ""),
         InputMode::Adding => ("New Task (Enter to confirm, Esc to cancel)", &app.input_buffer),
+        InputMode::Editing => (
+            "Edit Task (Enter to confirm, Esc to cancel)",
+            &app.input_buffer,
+        ),
     };
 
     let style = match app.input_mode {
         InputMode::Normal => Style::default(),
-        InputMode::Adding => Style::default().fg(Color::Yellow),
+        InputMode::Adding | InputMode::Editing => Style::default().fg(Color::Yellow),
     };
 
     let input = Paragraph::new(text)
@@ -103,7 +107,7 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(input, area);
 
-    if app.input_mode == InputMode::Adding {
+    if matches!(app.input_mode, InputMode::Adding | InputMode::Editing) {
         let left = area.x.saturating_add(1);
         let right = area.x.saturating_add(area.width.saturating_sub(2));
         let desired = left.saturating_add(app.input_buffer.width() as u16);
@@ -228,6 +232,7 @@ fn take_prefix_by_width(text: &str, max_width: usize) -> String {
 enum HelpContext {
     Normal,
     Adding,
+    Editing,
     Conflict,
 }
 
@@ -244,12 +249,14 @@ fn help_context(mode: InputMode, conflict: bool) -> HelpContext {
         match mode {
             InputMode::Normal => HelpContext::Normal,
             InputMode::Adding => HelpContext::Adding,
+            InputMode::Editing => HelpContext::Editing,
         }
     }
 }
 
 const NORMAL_CHIPS: &[HelpChip] = &[
     HelpChip { key: "a", label: "Add" },
+    HelpChip { key: "e", label: "Edit" },
     HelpChip { key: "d", label: "Del" },
     HelpChip { key: "Enter", label: "Toggle" },
     HelpChip { key: "v", label: "View" },
@@ -258,6 +265,11 @@ const NORMAL_CHIPS: &[HelpChip] = &[
 ];
 
 const ADDING_CHIPS: &[HelpChip] = &[
+    HelpChip { key: "Enter", label: "Confirm" },
+    HelpChip { key: "Esc", label: "Cancel" },
+];
+
+const EDITING_CHIPS: &[HelpChip] = &[
     HelpChip { key: "Enter", label: "Confirm" },
     HelpChip { key: "Esc", label: "Cancel" },
 ];
@@ -273,6 +285,7 @@ fn base_help_chips(context: HelpContext) -> &'static [HelpChip] {
     match context {
         HelpContext::Normal => NORMAL_CHIPS,
         HelpContext::Adding => ADDING_CHIPS,
+        HelpContext::Editing => EDITING_CHIPS,
         HelpContext::Conflict => CONFLICT_CHIPS,
     }
 }
@@ -281,6 +294,7 @@ fn fallback_help_text(context: HelpContext) -> &'static str {
     match context {
         HelpContext::Normal => "[NORMAL] a d Enter v q",
         HelpContext::Adding => "[ADDING] Enter Esc",
+        HelpContext::Editing => "[EDITING] Enter Esc",
         HelpContext::Conflict => "[CONFLICT] l r Esc q",
     }
 }
@@ -289,6 +303,7 @@ fn context_badge(context: HelpContext) -> (&'static str, Color) {
     match context {
         HelpContext::Normal => ("NORMAL", Color::Gray),
         HelpContext::Adding => ("ADDING", Color::Yellow),
+        HelpContext::Editing => ("EDITING", Color::Yellow),
         HelpContext::Conflict => ("CONFLICT", Color::Yellow),
     }
 }
@@ -576,9 +591,9 @@ mod tests {
 
     #[test]
     fn help_line_compacts_normal_mode_on_small_width() {
-        let line = build_help_line(InputMode::Normal, false, 34);
+        let line = build_help_line(InputMode::Normal, false, 38);
         let text = line_text(&line);
-        assert_eq!(text, "[NORMAL] [a] [d] [Enter] [v] [q]");
+        assert_eq!(text, "[NORMAL] [a] [e] [d] [Enter] [v] [q]");
     }
 
     #[test]
@@ -602,8 +617,8 @@ mod tests {
 
     #[test]
     fn help_line_switches_layout_between_wide_and_narrow_width() {
-        let wide = line_text(&build_help_line(InputMode::Normal, false, 60));
-        let narrow = line_text(&build_help_line(InputMode::Normal, false, 34));
+        let wide = line_text(&build_help_line(InputMode::Normal, false, 80));
+        let narrow = line_text(&build_help_line(InputMode::Normal, false, 38));
         assert!(wide.contains("[a Add]"));
         assert!(narrow.contains("[a]"));
     }
