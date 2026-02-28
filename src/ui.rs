@@ -38,6 +38,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         ])
         .split(frame.area());
 
+    app.list_area = chunks[0];
     draw_todo_list(frame, app, chunks[0]);
     draw_input(frame, app, chunks[1]);
     draw_help(frame, app, chunks[2]);
@@ -63,10 +64,18 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
         )))]
     } else {
         let mut items = Vec::with_capacity(app.todos.len());
-        for todo in &app.todos {
+        for (i, todo) in app.todos.iter().enumerate() {
+            let mut style = todo_style(todo);
+            if let Some(ref drag) = app.drag {
+                if i == drag.origin {
+                    style = style.fg(Color::DarkGray);
+                } else if i == drag.current && drag.origin != drag.current {
+                    style = style.bg(Color::DarkGray);
+                }
+            }
             items.push(ListItem::new(Line::from(Span::styled(
                 format_todo_row(todo, row_width),
-                todo_style(todo),
+                style,
             ))));
         }
         items
@@ -260,6 +269,7 @@ const NORMAL_CHIPS: &[HelpChip] = &[
     HelpChip { key: "d", label: "Del" },
     HelpChip { key: "Enter", label: "Toggle" },
     HelpChip { key: "v", label: "View" },
+    HelpChip { key: "J/K", label: "Move" },
     HelpChip { key: "q", label: "Quit" },
     HelpChip { key: "!", label: "Mark" },
 ];
@@ -591,9 +601,9 @@ mod tests {
 
     #[test]
     fn help_line_compacts_normal_mode_on_small_width() {
-        let line = build_help_line(InputMode::Normal, false, 38);
+        let line = build_help_line(InputMode::Normal, false, 43);
         let text = line_text(&line);
-        assert_eq!(text, "[NORMAL] [a] [e] [d] [Enter] [v] [q]");
+        assert_eq!(text, "[NORMAL] [a] [e] [d] [Enter] [v] [J/K] [q]");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use std::time::SystemTime;
 
+use ratatui::layout::Rect;
 use ratatui::widgets::ListState;
 
 use crate::storage;
@@ -10,6 +11,12 @@ pub enum InputMode {
     Normal,
     Adding,
     Editing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DragState {
+    pub origin: usize,
+    pub current: usize,
 }
 
 pub struct App {
@@ -24,6 +31,8 @@ pub struct App {
     pub show_detail: bool,
     pub save_error: Option<String>,
     pub needs_redraw: bool,
+    pub drag: Option<DragState>,
+    pub list_area: Rect,
 }
 
 fn has_external_conflict(
@@ -59,6 +68,8 @@ impl App {
             show_detail: false,
             save_error: load_error,
             needs_redraw: true,
+            drag: None,
+            list_area: Rect::default(),
         }
     }
 
@@ -197,6 +208,58 @@ impl App {
         }
     }
 
+    /// 選択中のタスクを1つ上に移動する
+    pub fn move_task_up(&mut self) {
+        if self.selected > 0 && !self.todos.is_empty() {
+            self.todos.swap(self.selected, self.selected - 1);
+            self.selected -= 1;
+            self.list_state.select(Some(self.selected));
+            self.save();
+            self.needs_redraw = true;
+        }
+    }
+
+    /// 選択中のタスクを1つ下に移動する
+    pub fn move_task_down(&mut self) {
+        if !self.todos.is_empty() && self.selected < self.todos.len() - 1 {
+            self.todos.swap(self.selected, self.selected + 1);
+            self.selected += 1;
+            self.list_state.select(Some(self.selected));
+            self.save();
+            self.needs_redraw = true;
+        }
+    }
+
+    /// タスクをorigin位置からtarget位置に移動する
+    pub fn move_task_to(&mut self, origin: usize, target: usize) {
+        if origin == target || origin >= self.todos.len() || target >= self.todos.len() {
+            return;
+        }
+        let item = self.todos.remove(origin);
+        self.todos.insert(target, item);
+        self.selected = target;
+        self.list_state.select(Some(self.selected));
+        self.save();
+        self.needs_redraw = true;
+    }
+
+    /// マウスY座標からタスクインデックスに変換する
+    pub fn hit_test(&self, row: u16) -> Option<usize> {
+        // list_areaのボーダー（上1行）を考慮
+        let content_start = self.list_area.y + 1;
+        let content_end = self.list_area.y + self.list_area.height.saturating_sub(1);
+        if row < content_start || row >= content_end {
+            return None;
+        }
+        let offset = self.list_state.offset();
+        let index = offset + (row - content_start) as usize;
+        if index < self.todos.len() {
+            Some(index)
+        } else {
+            None
+        }
+    }
+
     /// アプリケーションの終了フラグを立てる
     pub fn quit(&mut self) {
         self.should_quit = true;
@@ -297,6 +360,8 @@ mod tests {
             show_detail: false,
             save_error: None,
             needs_redraw: false,
+            drag: None,
+            list_area: Rect::default(),
         }
     }
 
@@ -455,6 +520,96 @@ mod tests {
         assert_eq!(app.input_mode, InputMode::Normal);
         assert_eq!(app.input_buffer, "");
         assert!(app.needs_redraw);
+    }
+
+    #[test]
+    fn move_task_up_swaps_with_previous() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b"), Todo::test("c")], 1);
+        app.move_task_up();
+        assert_eq!(app.todos[0].text, "b");
+        assert_eq!(app.todos[1].text, "a");
+        assert_eq!(app.selected, 0);
+        assert!(app.needs_redraw);
+    }
+
+    #[test]
+    fn move_task_up_at_top_is_noop() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
+        app.move_task_up();
+        assert_eq!(app.todos[0].text, "a");
+        assert_eq!(app.selected, 0);
+        assert!(!app.needs_redraw);
+    }
+
+    #[test]
+    fn move_task_down_swaps_with_next() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b"), Todo::test("c")], 1);
+        app.move_task_down();
+        assert_eq!(app.todos[1].text, "c");
+        assert_eq!(app.todos[2].text, "b");
+        assert_eq!(app.selected, 2);
+        assert!(app.needs_redraw);
+    }
+
+    #[test]
+    fn move_task_down_at_bottom_is_noop() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 1);
+        app.move_task_down();
+        assert_eq!(app.todos[1].text, "b");
+        assert_eq!(app.selected, 1);
+        assert!(!app.needs_redraw);
+    }
+
+    #[test]
+    fn move_task_to_reorders_correctly() {
+        let mut app = make_app_with(
+            vec![Todo::test("a"), Todo::test("b"), Todo::test("c"), Todo::test("d")],
+            0,
+        );
+        app.move_task_to(0, 2);
+        assert_eq!(app.todos[0].text, "b");
+        assert_eq!(app.todos[1].text, "c");
+        assert_eq!(app.todos[2].text, "a");
+        assert_eq!(app.selected, 2);
+        assert!(app.needs_redraw);
+    }
+
+    #[test]
+    fn move_task_to_same_position_is_noop() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
+        app.move_task_to(0, 0);
+        assert_eq!(app.todos[0].text, "a");
+        assert!(!app.needs_redraw);
+    }
+
+    #[test]
+    fn move_task_to_out_of_range_is_noop() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
+        app.move_task_to(0, 5);
+        assert_eq!(app.todos[0].text, "a");
+        assert!(!app.needs_redraw);
+    }
+
+    #[test]
+    fn hit_test_returns_index_inside_list() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b"), Todo::test("c")], 0);
+        // list_area with border: y=2, height=5 -> content rows at y=3,4,5 (border at 2 and 6)
+        app.list_area = Rect::new(0, 2, 40, 5);
+        assert_eq!(app.hit_test(3), Some(0));
+        assert_eq!(app.hit_test(4), Some(1));
+        assert_eq!(app.hit_test(5), Some(2));
+    }
+
+    #[test]
+    fn hit_test_returns_none_outside_list() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
+        app.list_area = Rect::new(0, 2, 40, 5);
+        // border row
+        assert_eq!(app.hit_test(2), None);
+        // bottom border
+        assert_eq!(app.hit_test(6), None);
+        // beyond todos
+        assert_eq!(app.hit_test(5), None);
     }
 
     #[test]
