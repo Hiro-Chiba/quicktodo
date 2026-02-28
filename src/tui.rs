@@ -20,7 +20,7 @@ use crate::ui;
 #[cfg(feature = "watch")]
 use crate::watcher::{self, WatcherEvent};
 
-const POLL_INTERVAL_MS: u64 = 16;
+const IDLE_POLL_MS: u64 = 250;
 
 /// パニックフックが既にインストールされたかどうかを追跡
 static PANIC_HOOK_INSTALLED: Once = Once::new();
@@ -71,13 +71,26 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
     };
 
     loop {
-        terminal.draw(|f| ui::draw(f, &mut app))?;
+        if app.needs_redraw {
+            terminal.draw(|f| ui::draw(f, &mut app))?;
+            app.needs_redraw = false;
+        }
 
-        if event::poll(Duration::from_millis(POLL_INTERVAL_MS))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press {
+        let timeout = if app.needs_redraw {
+            Duration::from_millis(0)
+        } else {
+            Duration::from_millis(IDLE_POLL_MS)
+        };
+
+        if event::poll(timeout)? {
+            match event::read()? {
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
                     handle_key(&mut app, &key);
                 }
+                Event::Resize(_, _) => {
+                    app.needs_redraw = true;
+                }
+                _ => {}
             }
         }
 
@@ -104,6 +117,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
     // 任意キー押下時にsave_errorをクリア
     if app.save_error.is_some() {
         app.save_error = None;
+        app.needs_redraw = true;
     }
 
     let code = key.code;
@@ -125,6 +139,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         match code {
             KeyCode::Esc | KeyCode::Char('v') | KeyCode::Char('q') => {
                 app.show_detail = false;
+                app.needs_redraw = true;
             }
             _ => {}
         }
@@ -186,6 +201,7 @@ mod tests {
             conflict_detected: false,
             show_detail: false,
             save_error: None,
+            needs_redraw: false,
         }
     }
 

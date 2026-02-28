@@ -22,6 +22,7 @@ pub struct App {
     pub conflict_detected: bool,
     pub show_detail: bool,
     pub save_error: Option<String>,
+    pub needs_redraw: bool,
 }
 
 fn has_external_conflict(
@@ -56,6 +57,7 @@ impl App {
             conflict_detected: false,
             show_detail: false,
             save_error: load_error,
+            needs_redraw: true,
         }
     }
 
@@ -64,6 +66,7 @@ impl App {
         if self.selected > 0 {
             self.selected -= 1;
             self.list_state.select(Some(self.selected));
+            self.needs_redraw = true;
         }
     }
 
@@ -72,6 +75,7 @@ impl App {
         if !self.todos.is_empty() && self.selected < self.todos.len() - 1 {
             self.selected += 1;
             self.list_state.select(Some(self.selected));
+            self.needs_redraw = true;
         }
     }
 
@@ -80,6 +84,7 @@ impl App {
         if let Some(todo) = self.todos.get_mut(self.selected) {
             todo.toggle();
             self.save();
+            self.needs_redraw = true;
         }
     }
 
@@ -88,6 +93,7 @@ impl App {
         if let Some(todo) = self.todos.get_mut(self.selected) {
             todo.toggle_important();
             self.save();
+            self.needs_redraw = true;
         }
     }
 
@@ -104,6 +110,7 @@ impl App {
                 self.list_state.select(Some(self.selected));
             }
             self.save();
+            self.needs_redraw = true;
         }
     }
 
@@ -111,12 +118,14 @@ impl App {
     pub fn start_adding(&mut self) {
         self.input_mode = InputMode::Adding;
         self.input_buffer.clear();
+        self.needs_redraw = true;
     }
 
     /// タスク追加をキャンセルして通常モードに戻る
     pub fn cancel_adding(&mut self) {
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
+        self.needs_redraw = true;
     }
 
     /// 入力バッファの内容でタスクを追加し、通常モードに戻る
@@ -130,6 +139,7 @@ impl App {
         }
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
+        self.needs_redraw = true;
     }
 
     /// 入力バッファに文字を追加する（最大文字数制限あり）
@@ -139,24 +149,28 @@ impl App {
             || self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH
         {
             self.input_buffer.push(c);
+            self.needs_redraw = true;
         }
     }
 
     /// 入力バッファの末尾1文字を削除する
     pub fn input_backspace(&mut self) {
         self.input_buffer.pop();
+        self.needs_redraw = true;
     }
 
     /// 詳細ポップアップの表示/非表示をトグルする
     pub fn toggle_detail(&mut self) {
         if !self.todos.is_empty() {
             self.show_detail = !self.show_detail;
+            self.needs_redraw = true;
         }
     }
 
     /// アプリケーションの終了フラグを立てる
     pub fn quit(&mut self) {
         self.should_quit = true;
+        self.needs_redraw = true;
     }
 
     /// ストレージからタスクを再読み込みして表示を更新する
@@ -181,6 +195,7 @@ impl App {
             } else {
                 self.list_state.select(Some(self.selected));
             }
+            self.needs_redraw = true;
         }
     }
 
@@ -190,6 +205,7 @@ impl App {
         if has_external_conflict(self.last_modified, current) {
             // 競合検出: 保存せずにフラグを立てる
             self.conflict_detected = true;
+            self.needs_redraw = true;
             return;
         }
 
@@ -200,6 +216,7 @@ impl App {
             }
             Err(e) => {
                 self.save_error = Some(format!("Save failed: {}", e));
+                self.needs_redraw = true;
             }
         }
     }
@@ -211,6 +228,7 @@ impl App {
             self.last_modified = mtime;
         }
         self.conflict_detected = false;
+        self.needs_redraw = true;
     }
 
     /// ファイルから再読み込みして競合を解決する
@@ -218,6 +236,7 @@ impl App {
         // ファイルから再読み込み（ローカル変更を破棄）
         self.reload();
         self.conflict_detected = false;
+        self.needs_redraw = true;
     }
 }
 
@@ -247,6 +266,7 @@ mod tests {
             conflict_detected: false,
             show_detail: false,
             save_error: None,
+            needs_redraw: false,
         }
     }
 
@@ -352,5 +372,42 @@ mod tests {
         // MAX_TEXT_LENGTH+1文字目は拒否される
         app.input_char('い');
         assert_eq!(app.input_buffer.chars().count(), crate::todo::MAX_TEXT_LENGTH);
+    }
+
+    #[test]
+    fn needs_redraw_set_on_state_changes() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
+        assert!(!app.needs_redraw);
+
+        app.move_down();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.move_up();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.start_adding();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.input_char('x');
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.input_backspace();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.cancel_adding();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.toggle_detail();
+        assert!(app.needs_redraw);
+        app.needs_redraw = false;
+
+        app.quit();
+        assert!(app.needs_redraw);
     }
 }
