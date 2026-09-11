@@ -10,6 +10,7 @@ repository = "https://github.com/Hiro-Chiba/tui-todo"
 homepage = "https://github.com/Hiro-Chiba/tui-todo"
 documentation = "https://github.com/Hiro-Chiba/tui-todo#readme"
 readme = "README.md"
+exclude = ["rust-toolchain.toml"]
 keywords = ["tui", "todo", "cli", "mcp", "terminal"]
 categories = ["command-line-utilities"]
 

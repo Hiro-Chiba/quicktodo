@@ -14,6 +14,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Pin development and release builds to Rust 1.98.1, retaining Rust 1.90 compatibility.
+
 - Format only visible TUI rows and buffer CLI/MCP output.
 - Remove the debouncer dependency and coalesce watcher notifications into a bounded queue.
 - Skip unchanged saves and reduce allocations during loading and priority reordering.

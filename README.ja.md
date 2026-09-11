@@ -81,7 +81,7 @@ cargo test --locked
 cargo test --locked --no-default-features
 ```
 
-プッシュ前にローカルで検証します。GitHub ActionsのCIは手動実行です。保守の詳細は[設計](docs/architecture.md)と[リリース手順](docs/releasing.md)にまとめています。
+開発・リリースには `rust-toolchain.toml` のRust 1.98.1を使います。最小対応バージョンはRust 1.90です。プッシュ前にローカルで検証します。GitHub ActionsのCIは手動実行です。保守の詳細は[設計](docs/architecture.md)と[リリース手順](docs/releasing.md)にまとめています。
 
 ## ライセンス
 

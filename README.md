@@ -81,7 +81,7 @@ cargo test --locked
 cargo test --locked --no-default-features
 ```
 
-Run checks locally before pushing. GitHub Actions CI is manual. See [architecture](docs/architecture.md) and [releasing](docs/releasing.md) for maintenance details.
+Development and release builds use Rust 1.98.1 from `rust-toolchain.toml`. Rust 1.90 remains the minimum supported version. Run checks locally before pushing. GitHub Actions CI is manual. See [architecture](docs/architecture.md) and [releasing](docs/releasing.md) for maintenance details.
 
 ## License
 
