@@ -3,7 +3,9 @@
 [![CI](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-AI連携可能なターミナルタスク管理TUI（Claude Code / Codex対応）
+TUI・CLI・MCPサーバーを備えた、小さなターミナルタスク管理ツールです。タスクはローカルのMarkdownファイルに保存し、アカウント・データベース・常駐サービスは不要です。
+
+[English](./README.md)
 
 ## プロジェクト状態
 
@@ -12,17 +14,17 @@ AI連携可能なターミナルタスク管理TUI（Claude Code / Codex対応�
 
 ## インストール
 
-crates.io から:
+Rust 1.90以降が必要です。Linux・macOS・WindowsをCIで検証します。
+
+ソースからインストールします。
 
 ```bash
-cargo install tui-todo
+git clone https://github.com/Hiro-Chiba/tui-todo.git
+cd tui-todo
+cargo install --locked --path .
 ```
 
-ソースから:
-
-```bash
-cargo install --path .
-```
+ファイル変更監視の依存を省く場合は、インストール時に `--no-default-features` を追加してください。このビルドでは外部編集が自動反映されないため、再起動して読み込み直します。
 
 ## 使い方
 
@@ -37,11 +39,15 @@ tui-todo
 | `j` / `↓` | 下に移動 |
 | `k` / `↑` | 上に移動 |
 | `a` | タスク追加 |
+| `e` | タスク編集 |
+| `J` / `K` | タスクを下 / 上へ並べ替え |
 | `d` | 削除 |
 | `!` | 重要タスク切替（未完了は赤、完了済みは暗い赤） |
 | `v` | 詳細表示 |
 | `Enter` | 完了/未完了切替 |
 | `q` / `Ctrl+C` | 終了 |
+
+追加・編集中は `Enter` で保存し、`Esc` でキャンセルします。削除は即時に保存され、元に戻す機能はありません。
 
 表示ルール: 完了タスクは `!` の有無に関係なく常に暗色で表示され、選択中でも行の文字色は上書きされません。
 
@@ -68,6 +74,12 @@ tui-todo path              # 保存場所表示
 cd ~/my-project
 tui-todo init
 ```
+
+保存先は起動したカレントディレクトリで決まり、親ディレクトリは探索しません。`path` で確認できます。タスク番号は現在の一覧の1始まりの位置で、削除や並べ替えで変わります。
+
+ファイルは `- [ ] タスク` / `- [x] 完了タスク` の形式です。専用のタスクファイルとして使用してください。通常のMarkdown文書の見出しや段落は保存時に保持されません。
+
+tui-todo同士の書き込みはファイルロックで調整します。外部エディタはこのロックに従うとは限らないため、保存中の同時編集は避けてください。
 
 ## AI連携（MCP）
 
@@ -124,7 +136,7 @@ args = ["mcp"]
 「バグ修正をタスクに追加して」→ tui_todo_add
 「タスク一覧を見せて」→ tui_todo_list
 「未完了だけ見せて」→ tui_todo_list({"status":"pending"})
-「1番を完了にして」→ tui_todo_toggle
+「1番の完了・未完了を切り替えて」→ tui_todo_toggle
 「3番・11番・12番をまとめて切り替えて」→ tui_todo_toggle_multiple
 「17番・18番・19番をまとめて削除して」→ tui_todo_delete_multiple
 「全部消して」→ tui_todo_clear
@@ -134,9 +146,12 @@ args = ["mcp"]
 
 ## 開発
 
+GitHub ActionsのCIは手動実行です。既定ブランチへプッシュする前に、ローカルの検証コマンドを実行してください。
+
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
 cargo test --locked --no-default-features  # watch feature 無効ビルド
 ```

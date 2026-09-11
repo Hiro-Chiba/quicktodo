@@ -12,15 +12,17 @@
 ```bash
 git clone https://github.com/Hiro-Chiba/tui-todo.git
 cd tui-todo
-cargo build
+cargo build --locked
 ```
 
 ## PR前チェック（必須）
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
+cargo test --locked --no-default-features
 ```
 
 ## Pull Request方針
@@ -40,3 +42,5 @@ cargo test --locked
 ## リリースノート
 
 ユーザー影響のある変更は同じPRで `CHANGELOG.md` を更新してください。可能なら `CHANGELOG_ja.md` も更新します。
+
+GitHub ActionsのCIは手動実行です。既定ブランチへプッシュする前に、ローカルの検証コマンドを実行してください。

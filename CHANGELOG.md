@@ -21,6 +21,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Dependabot config for Cargo and GitHub Actions updates
 
 ### Changed
+- Updated anyhow and Ratatui patch releases to remove RustSec advisories from the lockfile.
 - `toggle_task`/`toggle_important`/`toggle_multiple` closures now return values instead of accessing outer array (panic prevention)
 - `App::new()` error handling changed from `unwrap_or_default` to explicit match
 - UI drawing allocation reduced (`truncate_middle`, `render_chip`, title generation)
@@ -34,6 +35,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `rust-version` set to `1.90.0` in `Cargo.toml`
 
 ### Fixed
+- Concurrent CLI/MCP writes now use a shared file lock and unique temporary files; confirmed clears reject intervening changes.
+- CLI `done` remains completed when repeated, `list` shows importance, and `--version` reports the package version.
+- MCP local initialization updates the selected storage path within the same process; oversized requests are bounded while reading.
+- External reloads preserve active edits and conflict dialogs; terminal cleanup also runs after startup failures.
+- Long Unicode input keeps the cursor visible; bracketed paste is handled as text and modified shortcuts no longer trigger task actions.
+- Markdown round trips preserve literal importance markers, leading backslashes, and trailing spaces.
 - Potential panic in `toggle_task`/`toggle_important`/`toggle_multiple` from array access outside closure
 
 ## [0.1.0] - 2026-02-13

@@ -5,7 +5,7 @@
 
 [日本語](./README.ja.md)
 
-AI-integrated terminal task management TUI (Claude Code / Codex compatible)
+A small terminal task manager with a TUI, CLI, and MCP server. Tasks stay in a local Markdown file. No account, database, or background service is required.
 
 ## Project Status
 
@@ -14,17 +14,17 @@ New features are generally frozen; focus is on bug fixes, safety, and documentat
 
 ## Installation
 
-From crates.io:
+Requires Rust 1.90 or later. CI covers Linux, macOS, and Windows.
+
+Install from source.
 
 ```bash
-cargo install tui-todo
+git clone https://github.com/Hiro-Chiba/tui-todo.git
+cd tui-todo
+cargo install --locked --path .
 ```
 
-From source:
-
-```bash
-cargo install --path .
-```
+For fewer dependencies, add `--no-default-features` when installing. This disables automatic reload of external edits; restart the TUI to load them.
 
 ## Usage
 
@@ -39,11 +39,15 @@ tui-todo
 | `j` / `↓` | Move down |
 | `k` / `↑` | Move up |
 | `a` | Add task |
+| `e` | Edit task |
+| `J` / `K` | Move task down / up |
 | `d` | Delete |
 | `!` | Toggle important (red for active, muted when completed) |
 | `v` | View detail |
 | `Enter` | Toggle complete |
 | `q` / `Ctrl+C` | Quit |
+
+While adding or editing, `Enter` saves and `Esc` cancels. Deletion is saved immediately and has no undo.
 
 Visual rule: completed tasks always stay dim (including `!` tasks), and selecting a row does not override that row color.
 
@@ -70,6 +74,12 @@ tui-todo path              # Show save location
 cd ~/my-project
 tui-todo init
 ```
+
+The working directory selects local storage; parent directories are not searched. Use `path` to check the selected file. Task numbers are current, one-based list positions and change after deletion or reordering.
+
+Storage uses `- [ ] task` / `- [x] completed task`. Treat it as a dedicated task file. Headings and other prose from a general Markdown document are not preserved when saving.
+
+File locks coordinate writes between tui-todo processes. External editors may ignore these locks; avoid editing the file while another process is saving.
 
 ## AI Integration (MCP)
 
@@ -126,7 +136,7 @@ args = ["mcp"]
 "Add bug fix to tasks" → tui_todo_add
 "Show task list" → tui_todo_list
 "Show pending tasks only" → tui_todo_list({"status":"pending"})
-"Mark #1 as done" → tui_todo_toggle
+"Toggle #1 between done and pending" → tui_todo_toggle
 "Mark #3, #11, #12 as done/undone" → tui_todo_toggle_multiple
 "Delete #17, #18, #19 together" → tui_todo_delete_multiple
 "Clear all tasks" → tui_todo_clear
@@ -136,9 +146,12 @@ args = ["mcp"]
 
 ## Development
 
+CI runs manually through GitHub Actions. Run the local checks before pushing to the default branch.
+
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
 cargo test --locked --no-default-features  # Build without watch feature
 ```

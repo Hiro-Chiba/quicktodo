@@ -2,3 +2,5 @@
 /.tui-todo
 /docs/*
 !/docs/RELEASE_GUIDE.md
+!/docs/architecture.md
+!/docs/quality-review.md

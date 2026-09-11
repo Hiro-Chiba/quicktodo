@@ -12,15 +12,19 @@ Thanks for considering a contribution to `tui-todo`.
 ```bash
 git clone https://github.com/Hiro-Chiba/tui-todo.git
 cd tui-todo
-cargo build
+cargo build --locked
 ```
 
 ## Local Checks (required before PR)
 
+CI runs manually through GitHub Actions. Run the local checks before pushing to the default branch.
+
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
+cargo test --locked --no-default-features
 ```
 
 ## Pull Requests

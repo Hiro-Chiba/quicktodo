@@ -9,7 +9,7 @@ env:
   CARGO_TERM_COLOR: always
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -23,6 +23,9 @@ jobs:
             os: ubuntu-latest
             archive: tar.gz
           - target: x86_64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+          - target: aarch64-apple-darwin
             os: macos-latest
             archive: tar.gz
           - target: x86_64-pc-windows-msvc
@@ -40,14 +43,30 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
+      - name: Check tag matches package version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          package_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          test "$RELEASE_TAG" = "v$package_version"
+
+      - name: Test default and minimal builds
+        shell: bash
+        run: |
+          cargo test --locked
+          cargo test --locked --no-default-features
+
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --locked --release --target ${{ matrix.target }}
 
       - name: Create archive (Unix)
         if: matrix.os != 'windows-latest'
+        env:
+          COPYFILE_DISABLE: 1
         run: |
           cd target/${{ matrix.target }}/release
-          tar czvf ../../../tui-todo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }} tui-todo
+          tar czf ../../../tui-todo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }} tui-todo -C ../../.. LICENSE README.md README.ja.md
           cd ../../..
 
       - name: Create archive (Windows)
@@ -55,7 +74,7 @@ jobs:
         shell: pwsh
         run: |
           cd target/${{ matrix.target }}/release
-          Compress-Archive -Path tui-todo.exe -DestinationPath ../../../tui-todo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
+          Compress-Archive -Path tui-todo.exe, ../../../LICENSE, ../../../README.md, ../../../README.ja.md -DestinationPath ../../../tui-todo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
           cd ../../..
 
       - name: Upload artifact
@@ -68,6 +87,8 @@ jobs:
     name: Create GitHub Release
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -80,8 +101,10 @@ jobs:
           merge-multiple: true
 
       - name: Generate release notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          VERSION="${{ github.ref_name }}"
+          VERSION="$RELEASE_TAG"
           if [ -f CHANGELOG.md ]; then
             NOTES=$(awk -v ver="${VERSION#v}" '
               $0 ~ "^## \\[" ver "\\]" { in_section=1; next }
