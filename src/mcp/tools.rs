@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use serde_json::Value;
 
 use crate::service;
@@ -108,34 +110,37 @@ fn tool_list(arguments: &Value) -> Result<String, String> {
         ListStatus::Completed => todo.completed,
     });
 
-    let mut lines = Vec::new();
+    let mut output = String::new();
     for (i, todo) in filtered {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-        if todo.important {
-            lines.push(format!("{}: {} [!] {}", i + 1, checkbox, todo.text));
-        } else {
-            lines.push(format!("{}: {} {}", i + 1, checkbox, todo.text));
-        }
+        let important = if todo.important { "[!] " } else { "" };
+        let _ = writeln!(output, "{}: {} {}{}", i + 1, checkbox, important, todo.text);
     }
 
-    if lines.is_empty() {
-        match status {
-            ListStatus::All => lines.push(format!("No tasks. [{}]", location)),
-            ListStatus::Pending => lines.push(format!("No pending tasks. [{}]", location)),
-            ListStatus::Completed => lines.push(format!("No completed tasks. [{}]", location)),
-        }
+    if output.is_empty() {
+        let label = match status {
+            ListStatus::All => "No tasks.",
+            ListStatus::Pending => "No pending tasks.",
+            ListStatus::Completed => "No completed tasks.",
+        };
+        let _ = writeln!(output, "{} [{}]", label, location);
     }
 
-    let summary = match status {
-        ListStatus::All => format!("{}/{} done [{}]", completed, total, location),
-        ListStatus::Pending => format!("{} pending / {} total [{}]", pending, total, location),
-        ListStatus::Completed => {
-            format!("{} completed / {} total [{}]", completed, total, location)
-        }
+    output.push_str("---\n");
+    let _ = match status {
+        ListStatus::All => write!(output, "{}/{} done [{}]", completed, total, location),
+        ListStatus::Pending => write!(
+            output,
+            "{} pending / {} total [{}]",
+            pending, total, location
+        ),
+        ListStatus::Completed => write!(
+            output,
+            "{} completed / {} total [{}]",
+            completed, total, location
+        ),
     };
-    lines.push(format!("---\n{}", summary));
-
-    Ok(lines.join("\n"))
+    Ok(output)
 }
 
 fn tool_toggle(arguments: &Value) -> Result<String, String> {

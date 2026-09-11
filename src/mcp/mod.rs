@@ -57,7 +57,7 @@ const MAX_JSON_LINE_LENGTH: usize = 1_048_576; // 1MB
 
 pub fn run() -> anyhow::Result<()> {
     let stdin = io::stdin();
-    let mut stdout = io::stdout();
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
 
     let mut reader = stdin.lock();
     let mut line = Vec::new();
@@ -88,8 +88,8 @@ pub fn run() -> anyhow::Result<()> {
 
         // 通知（idなし）の場合はレスポンスを返さない
         if let Some(response) = response {
-            let response_json = serde_json::to_string(&response)?;
-            writeln!(stdout, "{}", response_json)?;
+            serde_json::to_writer(&mut stdout, &response)?;
+            stdout.write_all(b"\n")?;
             stdout.flush()?;
         }
     }

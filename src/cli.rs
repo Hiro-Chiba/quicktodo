@@ -1,3 +1,5 @@
+use std::io::{self, BufWriter, Write};
+
 use clap::{Parser, Subcommand};
 
 use crate::service;
@@ -83,11 +85,13 @@ fn list_tasks() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    let mut output = BufWriter::new(io::stdout().lock());
     for (i, todo) in todos.iter().enumerate() {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
         let important = if todo.important { "[!] " } else { "" };
-        println!("{}: {} {}{}", i + 1, checkbox, important, todo.text);
+        writeln!(output, "{}: {} {}{}", i + 1, checkbox, important, todo.text)?;
     }
+    output.flush()?;
     Ok(())
 }
 
