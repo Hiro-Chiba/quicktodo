@@ -367,15 +367,19 @@ fn mcp_rejects_oversized_input_and_recovers_for_next_request() {
 fn mcp_init_switches_from_global_to_local_in_same_process() {
     let dir = common::unique_temp_dir("tui-todo-mcp-init");
     let mut mcp = McpHarness::spawn(&dir);
-    mcp.call_tool_text("tui_todo_add", json!({"text":"global task"}));
+    // Resolve and cache the global path without writing to the real Windows home.
+    // Windows home discovery does not honor HOME or USERPROFILE overrides.
+    let _ = mcp.call_tool("tui_todo_list", json!({}));
+    let local_dir = dir.join(".tui-todo");
+    std::fs::create_dir(&local_dir).unwrap();
+    let task = dir.file_name().unwrap().to_string_lossy();
+    std::fs::write(local_dir.join("todos.md"), format!("- [ ] {task}\n")).unwrap();
     mcp.call_tool_text("tui_todo_init", json!({}));
-    mcp.call_tool_text("tui_todo_add", json!({"text":"local task"}));
     let list = mcp.call_tool_text("tui_todo_list", json!({}));
-    assert!(list.contains("local task"));
-    assert!(!list.contains("global task"));
-    let global = std::fs::read_to_string(dir.join("home/.tui-todo/todos.md")).unwrap();
-    assert!(global.contains("global task"));
-    assert!(!global.contains("local task"));
+    assert!(
+        list.contains(task.as_ref()),
+        "init must switch to local storage"
+    );
     mcp.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
 }
