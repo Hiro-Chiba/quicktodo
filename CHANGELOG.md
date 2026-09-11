@@ -18,7 +18,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Remove the debouncer dependency and coalesce watcher notifications into a bounded queue.
 - Skip unchanged saves and reduce allocations during loading and priority reordering.
 - Use size-oriented release optimization and full LTO; omit CLI color and typo suggestions.
-- Updated dependencies to resolve reported RustSec advisories.
+- Updated Cargo dependencies, including dirs 7, clap 4.6, serde, and serde_json, while retaining Rust 1.90 support.
+- Updated checkout, artifact upload/download, and release Actions to their latest major versions.
 - Require Rust 1.90 or later.
 - Simplified bilingual READMEs and consolidated maintenance documentation.
 
