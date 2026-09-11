@@ -106,8 +106,15 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
         )))]
     } else {
         let mut items = Vec::with_capacity(visible_rows.min(visible_count));
-        for i in app.visible_indices().skip(offset).take(visible_rows) {
-            let todo = &app.todos[i];
+        for (i, todo) in app
+            .todos
+            .iter()
+            .enumerate()
+            .skip(if app.pending_only { 0 } else { offset })
+            .filter(|(_, todo)| !app.pending_only || !todo.completed)
+            .skip(if app.pending_only { offset } else { 0 })
+            .take(visible_rows)
+        {
             let mut style = todo_style(todo);
             if let Some(ref drag) = app.drag {
                 if i == drag.origin {
@@ -203,6 +210,17 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
         let line = Line::from(Span::styled(truncated, Style::default().fg(Color::Red)));
         frame.render_widget(Paragraph::new(line), area);
         return;
+    }
+
+    if !app.conflict_detected {
+        if let Some(message) = app.status_message {
+            let line = Line::from(Span::styled(
+                truncate_middle(message, area.width),
+                Style::default().fg(Color::Green),
+            ));
+            frame.render_widget(Paragraph::new(line), area);
+            return;
+        }
     }
 
     let help_line = build_help_line(app.input_mode, app.conflict_detected, area.width);
@@ -567,6 +585,37 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>()
+    }
+
+    #[test]
+    fn footer_prioritizes_error_and_conflict_over_success() {
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        app.status_message = Some("Task added");
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 1)).unwrap();
+        for (error, conflict, expected) in [
+            (None, false, "Task added"),
+            (Some("Save failed".to_string()), false, "Save failed"),
+            (None, true, "r/Esc Reload"),
+        ] {
+            app.save_error = error;
+            app.conflict_detected = conflict;
+            terminal
+                .draw(|frame| draw_help(frame, &app, frame.area()))
+                .unwrap();
+            let rendered: String = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(rendered.contains(expected), "{rendered}");
+            if app.save_error.is_some() || conflict {
+                assert!(!rendered.contains("Task added"));
+            }
+        }
     }
 
     #[test]

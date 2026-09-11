@@ -36,6 +36,7 @@ pub struct App {
     pub help_scroll: u16,
     pub save_error: Option<String>,
     pub deleted_todo: Option<(usize, Todo)>,
+    pub status_message: Option<&'static str>,
     pub needs_redraw: bool,
     pub drag: Option<DragState>,
     pub list_area: Rect,
@@ -68,6 +69,7 @@ impl App {
             help_scroll: 0,
             save_error: load_error,
             deleted_todo: None,
+            status_message: None,
             needs_redraw: true,
             drag: None,
             list_area: Rect::default(),
@@ -137,8 +139,13 @@ impl App {
         if let Some(todo) = self.todos.get_mut(self.selected) {
             self.deleted_todo = None;
             todo.toggle();
+            let message = if todo.completed {
+                "Task completed"
+            } else {
+                "Task reopened"
+            };
             self.normalize_selection();
-            self.save();
+            self.save(message);
             self.needs_redraw = true;
         }
     }
@@ -151,7 +158,12 @@ impl App {
         if let Some(todo) = self.todos.get_mut(self.selected) {
             self.deleted_todo = None;
             todo.toggle_important();
-            self.save();
+            let message = if todo.important {
+                "Marked important"
+            } else {
+                "Importance removed"
+            };
+            self.save(message);
             self.needs_redraw = true;
         }
     }
@@ -168,7 +180,7 @@ impl App {
                 self.selected -= 1;
             }
             self.normalize_selection();
-            self.save();
+            self.save("Task deleted. u: undo");
             self.needs_redraw = true;
         }
     }
@@ -180,13 +192,14 @@ impl App {
             self.todos.insert(index, todo);
             self.selected = index;
             self.normalize_selection();
-            self.save();
+            self.save("Task restored");
             self.needs_redraw = true;
         }
     }
 
     /// タスク追加モードに入り、入力バッファをクリアする
     pub fn start_adding(&mut self) {
+        self.drag = None;
         self.input_mode = InputMode::Adding;
         self.input_buffer.clear();
         self.input_cursor = 0;
@@ -219,7 +232,7 @@ impl App {
             self.todos.push(Todo::new(text));
             self.selected = self.todos.len() - 1;
             self.normalize_selection();
-            self.save();
+            self.save("Task added");
         }
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
@@ -291,6 +304,7 @@ impl App {
             return;
         }
         if !self.todos.is_empty() {
+            self.drag = None;
             self.input_buffer = self.todos[self.selected].text.clone();
             self.input_cursor = self.input_buffer.len();
             self.input_mode = InputMode::Editing;
@@ -310,7 +324,7 @@ impl App {
                 if todo.text != self.input_buffer.trim() {
                     self.deleted_todo = None;
                     todo.text = self.input_buffer.trim().to_string();
-                    self.save();
+                    self.save("Task updated");
                 }
             }
         }
@@ -334,6 +348,7 @@ impl App {
             return;
         }
         if !self.todos.is_empty() {
+            self.drag = None;
             self.show_detail = !self.show_detail;
             self.needs_redraw = true;
         }
@@ -348,7 +363,7 @@ impl App {
             self.todos.swap(self.selected, index);
             self.selected = index;
             self.normalize_selection();
-            self.save();
+            self.save("Task moved");
             self.needs_redraw = true;
         }
     }
@@ -364,7 +379,7 @@ impl App {
             self.todos.swap(self.selected, index);
             self.selected = index;
             self.normalize_selection();
-            self.save();
+            self.save("Task moved");
             self.needs_redraw = true;
         }
     }
@@ -393,7 +408,7 @@ impl App {
         }
         self.selected = target;
         self.normalize_selection();
-        self.save();
+        self.save("Task moved");
         self.needs_redraw = true;
     }
 
@@ -407,7 +422,11 @@ impl App {
         }
         let offset = self.list_state.offset();
         let index = offset + (row - content_start) as usize;
-        self.visible_indices().nth(index)
+        if self.pending_only {
+            self.visible_indices().nth(index)
+        } else {
+            (index < self.todos.len()).then_some(index)
+        }
     }
 
     /// アプリケーションの終了フラグを立てる
@@ -418,6 +437,7 @@ impl App {
 
     /// ストレージからタスクを再読み込みして表示を更新する
     pub fn reload(&mut self) {
+        self.status_message = None;
         match storage::load_todos() {
             Ok((todos, mtime)) => {
                 self.save_error = None;
@@ -425,6 +445,7 @@ impl App {
                 self.deleted_todo = None;
                 self.drag = None;
                 let old_len = self.todos.len();
+                self.status_message = Some("Tasks reloaded");
                 self.todos = todos;
                 self.last_modified = mtime;
 
@@ -472,11 +493,13 @@ impl App {
         true
     }
 
-    fn save(&mut self) {
+    fn save(&mut self, success_message: &'static str) {
+        self.status_message = None;
         match storage::save_todos_if_unchanged(&self.todos, &self.last_modified) {
             Ok(mtime) => {
                 self.last_modified = mtime;
                 self.save_error = None;
+                self.status_message = Some(success_message);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 self.conflict_detected = true;
@@ -491,12 +514,14 @@ impl App {
 
     /// ローカル変更を優先して競合を解決する
     pub fn resolve_conflict_keep_local(&mut self) {
+        self.status_message = None;
         // ローカル変更を優先して強制保存
         match storage::save_todos(&self.todos) {
             Ok(mtime) => {
                 self.last_modified = mtime;
                 self.save_error = None;
                 self.conflict_detected = false;
+                self.status_message = Some("Tasks saved");
             }
             Err(error) => self.save_error = Some(format!("Save failed: {}", error)),
         }
@@ -562,6 +587,7 @@ mod tests {
             help_scroll: 0,
             save_error: None,
             deleted_todo: None,
+            status_message: None,
             needs_redraw: false,
             drag: None,
             list_area: Rect::default(),
@@ -698,6 +724,41 @@ mod tests {
         app.reload();
         assert_eq!((app.selected, app.list_state.selected()), (0, Some(0)));
         assert_eq!(app.todos[1].text, "hidden");
+    }
+
+    #[test]
+    fn operation_feedback_follows_successful_storage_changes() {
+        let mut app = make_app_with(vec![], 0);
+        app.start_adding();
+        app.input_char('a');
+        app.confirm_adding();
+        assert_eq!(app.status_message, Some("Task added"));
+        app.toggle_selected();
+        assert_eq!(app.status_message, Some("Task completed"));
+        assert!(storage::load_todos().unwrap().0[0].completed);
+        app.delete_selected();
+        assert_eq!(app.status_message, Some("Task deleted. u: undo"));
+        app.undo_delete();
+        assert_eq!(app.status_message, Some("Task restored"));
+    }
+
+    #[test]
+    fn failed_save_and_conflict_never_report_success() {
+        let mut app = make_app_with(vec![Todo::test("local")], 0);
+        app.status_message = Some("Old success");
+        storage::save_todos(&[Todo::test("external")]).unwrap();
+        app.delete_selected();
+        assert!(app.conflict_detected);
+        assert!(app.status_message.is_none());
+        app.resolve_conflict_keep_local();
+        assert_eq!(app.status_message, Some("Tasks saved"));
+        let path = storage::get_storage_path().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(&path).unwrap();
+        app.conflict_detected = true;
+        app.resolve_conflict_keep_local();
+        assert!(app.save_error.is_some());
+        assert!(app.status_message.is_none());
     }
 
     #[test]

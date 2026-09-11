@@ -161,6 +161,9 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
     }
 
     let code = key.code;
+    if app.status_message.take().is_some() {
+        app.needs_redraw = true;
+    }
 
     // 競合ダイアログが表示されている場合は専用の入力処理
     if app.conflict_detected {
@@ -353,9 +356,42 @@ mod tests {
             help_scroll: 0,
             save_error: None,
             deleted_todo: None,
+            status_message: None,
             needs_redraw: false,
             drag: None,
             list_area: Rect::default(),
+        }
+    }
+
+    #[test]
+    fn opening_input_or_detail_cancels_drag() {
+        for key in ['a', 'e', 'v'] {
+            let mut app = make_app(vec![Todo::test("a"), Todo::test("b")], InputMode::Normal);
+            app.drag = Some(DragState {
+                origin: 0,
+                current: 1,
+            });
+            handle_key(
+                &mut app,
+                &KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE),
+            );
+            assert!(app.drag.is_none());
+            handle_mouse(
+                &mut app,
+                &MouseEvent {
+                    kind: MouseEventKind::Up(MouseButton::Left),
+                    column: 5,
+                    row: 2,
+                    modifiers: KeyModifiers::NONE,
+                },
+            );
+            handle_key(&mut app, &KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+            assert!(app.drag.is_none());
+            assert_eq!(app.todos[0].text, "a");
+            assert_eq!(app.input_mode, InputMode::Normal);
+            assert!(!app.show_detail);
+            #[cfg(feature = "watch")]
+            assert!(app.reload_if_safe());
         }
     }
 
