@@ -6,6 +6,10 @@
 
 キーボード操作、Markdown保存、MCPサーバーを備えた、小さなターミナルTodoリストです。
 
+<p align="center">
+  <img src="assets/demo.gif" alt="quicktodoでタスクの追加・重要マーク・完了・絞り込み・削除の取り消しを行うデモ" width="80%">
+</p>
+
 ## インストール
 
 Rust 1.90以降が必要です。Linux・macOS・Windowsに対応しています。

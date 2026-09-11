@@ -6,6 +6,10 @@
 
 A small terminal todo list with keyboard controls, Markdown storage, and an MCP server.
 
+<p align="center">
+  <img src="assets/demo.gif" alt="quicktodo demo showing task creation, importance, completion, filtering, and undo" width="80%">
+</p>
+
 ## Installation
 
 Requires Rust 1.90 or later. Supports Linux, macOS, and Windows.
