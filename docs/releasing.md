@@ -17,7 +17,7 @@ Before a release, run the manual CI workflow with `compatibility` enabled to che
 
 ## Release binaries
 
-Commit the version and changelog, push to master, and create an annotated tag.
+Commit the version and changelog, push to main, and create an annotated tag.
 
 ```bash
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
