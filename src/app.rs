@@ -35,6 +35,7 @@ pub struct App {
     pub show_help: bool,
     pub help_scroll: u16,
     pub save_error: Option<String>,
+    pub deleted_todo: Option<(usize, Todo)>,
     pub needs_redraw: bool,
     pub drag: Option<DragState>,
     pub list_area: Rect,
@@ -66,6 +67,7 @@ impl App {
             show_help: false,
             help_scroll: 0,
             save_error: load_error,
+            deleted_todo: None,
             needs_redraw: true,
             drag: None,
             list_area: Rect::default(),
@@ -133,6 +135,7 @@ impl App {
             return;
         }
         if let Some(todo) = self.todos.get_mut(self.selected) {
+            self.deleted_todo = None;
             todo.toggle();
             self.normalize_selection();
             self.save();
@@ -146,6 +149,7 @@ impl App {
             return;
         }
         if let Some(todo) = self.todos.get_mut(self.selected) {
+            self.deleted_todo = None;
             todo.toggle_important();
             self.save();
             self.needs_redraw = true;
@@ -158,10 +162,23 @@ impl App {
             return;
         }
         if !self.todos.is_empty() {
-            self.todos.remove(self.selected);
+            self.deleted_todo = Some((self.selected, self.todos.remove(self.selected)));
+            self.drag = None;
             if self.selected >= self.todos.len() && self.selected > 0 {
                 self.selected -= 1;
             }
+            self.normalize_selection();
+            self.save();
+            self.needs_redraw = true;
+        }
+    }
+
+    /// Restore only the latest deletion, consuming undo even when saving fails.
+    pub fn undo_delete(&mut self) {
+        if let Some((index, todo)) = self.deleted_todo.take() {
+            let index = index.min(self.todos.len());
+            self.todos.insert(index, todo);
+            self.selected = index;
             self.normalize_selection();
             self.save();
             self.needs_redraw = true;
@@ -198,6 +215,7 @@ impl App {
                 return;
             }
             let text = self.input_buffer.trim().to_string();
+            self.deleted_todo = None;
             self.todos.push(Todo::new(text));
             self.selected = self.todos.len() - 1;
             self.normalize_selection();
@@ -289,8 +307,11 @@ impl App {
                 return;
             }
             if let Some(todo) = self.todos.get_mut(self.selected) {
-                todo.text = self.input_buffer.trim().to_string();
-                self.save();
+                if todo.text != self.input_buffer.trim() {
+                    self.deleted_todo = None;
+                    todo.text = self.input_buffer.trim().to_string();
+                    self.save();
+                }
             }
         }
         self.input_mode = InputMode::Normal;
@@ -323,6 +344,7 @@ impl App {
             .iter()
             .rposition(|todo| !self.pending_only || !todo.completed);
         if let Some(index) = previous {
+            self.deleted_todo = None;
             self.todos.swap(self.selected, index);
             self.selected = index;
             self.normalize_selection();
@@ -338,6 +360,7 @@ impl App {
             .position(|todo| !self.pending_only || !todo.completed)
             .map(|i| start + i);
         if let Some(index) = next {
+            self.deleted_todo = None;
             self.todos.swap(self.selected, index);
             self.selected = index;
             self.normalize_selection();
@@ -358,6 +381,7 @@ impl App {
         if from == to {
             return;
         }
+        self.deleted_todo = None;
         if from < to {
             for row in from..to {
                 self.todos.swap(slots[row], slots[row + 1]);
@@ -398,6 +422,7 @@ impl App {
             Ok((todos, mtime)) => {
                 self.save_error = None;
                 self.conflict_detected = false;
+                self.deleted_todo = None;
                 self.drag = None;
                 let old_len = self.todos.len();
                 self.todos = todos;
@@ -536,10 +561,31 @@ mod tests {
             show_help: false,
             help_scroll: 0,
             save_error: None,
+            deleted_todo: None,
             needs_redraw: false,
             drag: None,
             list_area: Rect::default(),
         }
+    }
+
+    #[test]
+    fn undo_across_filters_restores_data_without_selecting_hidden_tasks() {
+        let mut app = make_app_with(
+            vec![Todo::test_full("done", true, true), Todo::test("pending")],
+            0,
+        );
+        app.delete_selected();
+        app.toggle_filter();
+        app.undo_delete();
+        assert_eq!((app.selected, app.list_state.selected()), (1, Some(0)));
+        assert!(app.todos[0].completed && app.todos[0].important);
+        app.delete_selected();
+        assert_eq!(app.list_state.selected(), None);
+        app.undo_delete();
+        assert_eq!((app.selected, app.list_state.selected()), (1, Some(0)));
+        let (saved, _) = storage::load_todos().unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[1].text, "pending");
     }
 
     #[test]
@@ -652,6 +698,97 @@ mod tests {
         app.reload();
         assert_eq!((app.selected, app.list_state.selected()), (0, Some(0)));
         assert_eq!(app.todos[1].text, "hidden");
+    }
+
+    #[test]
+    fn undo_restores_latest_deletion_with_flags_and_position_only_once() {
+        let mut app = make_app_with(
+            vec![
+                Todo::test("same"),
+                Todo::test_full("same", true, true),
+                Todo::test("last"),
+            ],
+            1,
+        );
+        app.delete_selected();
+        app.undo_delete();
+        assert_eq!(app.todos.len(), 3);
+        assert!(app.todos[1].completed && app.todos[1].important);
+        assert_eq!(app.selected, 1);
+        let saved = storage::load_todos().unwrap().0;
+        assert_eq!(saved.len(), 3);
+        assert!(saved[1].completed && saved[1].important);
+        app.undo_delete();
+        assert_eq!(app.todos.len(), 3);
+        app.delete_selected();
+        app.delete_selected();
+        app.undo_delete();
+        assert_eq!(
+            app.todos
+                .iter()
+                .map(|todo| todo.text.as_str())
+                .collect::<Vec<_>>(),
+            ["same", "last"]
+        );
+    }
+
+    #[test]
+    fn undo_of_last_item_selects_restored_task() {
+        let mut app = make_app_with(vec![Todo::test("only")], 0);
+        app.delete_selected();
+        assert_eq!(app.list_state.selected(), None);
+        app.undo_delete();
+        assert_eq!(app.list_state.selected(), Some(0));
+        assert_eq!(app.todos[0].text, "only");
+    }
+
+    #[test]
+    fn undo_survives_navigation_and_noop_edit_but_not_data_changes() {
+        let mut app = make_app_with(vec![Todo::test("a"), Todo::test("b")], 0);
+        app.delete_selected();
+        app.move_down();
+        app.start_editing();
+        app.confirm_editing();
+        assert!(app.deleted_todo.is_some());
+        app.start_adding();
+        app.cancel_adding();
+        assert!(app.deleted_todo.is_some());
+        app.toggle_selected();
+        assert!(app.deleted_todo.is_none());
+        app.undo_delete();
+        assert_eq!(app.todos.len(), 1);
+    }
+
+    #[test]
+    fn undo_is_consumed_even_when_delete_and_restore_cannot_save() {
+        let mut app = make_app_with(vec![Todo::test("local")], 0);
+        let path = storage::get_storage_path().unwrap();
+        std::fs::create_dir_all(&path).unwrap();
+        app.delete_selected();
+        assert!(app.deleted_todo.is_some());
+        app.undo_delete();
+        assert_eq!(app.todos.len(), 1);
+        assert!(app.save_error.is_some() || app.conflict_detected);
+        app.undo_delete();
+        assert_eq!(app.todos.len(), 1);
+    }
+
+    #[test]
+    fn reload_discards_undo_only_after_success() {
+        let mut app = make_app_with(vec![Todo::test("local")], 0);
+        app.delete_selected();
+        let path = storage::get_storage_path().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(&path).unwrap();
+        app.reload();
+        assert!(app.deleted_todo.is_some());
+        std::fs::remove_dir(&path).unwrap();
+        storage::save_todos(&[Todo::test("external")]).unwrap();
+        app.reload();
+        assert!(app.deleted_todo.is_none());
+        app.undo_delete();
+        assert_eq!(app.todos.len(), 1);
+        assert_eq!(app.todos[0].text, "external");
     }
 
     #[test]

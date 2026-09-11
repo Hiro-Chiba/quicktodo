@@ -339,7 +339,7 @@ a / e           Add / edit
 Enter           Toggle complete
 !               Toggle important
 J/K             Reorder
-d               Delete
+d / u           Delete / undo latest deletion
 Tab             All / pending tasks
 v               View full text
 q / Ctrl+C      Quit

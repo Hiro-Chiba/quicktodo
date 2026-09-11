@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Restore the latest deleted task with `u`.
+
 - Switch between all and pending tasks with `Tab`, preserving hidden completed positions when reordering.
 
 - Cursor movement and insertion/deletion within task input, with horizontal scrolling.

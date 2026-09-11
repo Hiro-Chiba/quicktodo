@@ -216,6 +216,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Char('a') => app.start_adding(),
             KeyCode::Char('e') => app.start_editing(),
             KeyCode::Char('d') => app.delete_selected(),
+            KeyCode::Char('u') => app.undo_delete(),
             KeyCode::Char('!') => app.toggle_selected_important(),
             KeyCode::Char('v') => app.toggle_detail(),
             KeyCode::Enter => app.toggle_selected(),
@@ -351,6 +352,7 @@ mod tests {
             show_help: false,
             help_scroll: 0,
             save_error: None,
+            deleted_todo: None,
             needs_redraw: false,
             drag: None,
             list_area: Rect::default(),
@@ -475,6 +477,28 @@ mod tests {
             assert_eq!(app.input_buffer, "?");
             assert!(!app.show_help);
         }
+    }
+
+    #[test]
+    fn undo_key_restores_deleted_task_only_in_normal_mode() {
+        let mut app = make_app(vec![Todo::test("task")], InputMode::Normal);
+        handle_key(
+            &mut app,
+            &KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+        );
+        handle_key(
+            &mut app,
+            &KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE),
+        );
+        assert_eq!(app.todos.len(), 1);
+        app.delete_selected();
+        app.start_adding();
+        handle_key(
+            &mut app,
+            &KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE),
+        );
+        assert!(app.todos.is_empty());
+        assert_eq!(app.input_buffer, "u");
     }
 
     #[test]
