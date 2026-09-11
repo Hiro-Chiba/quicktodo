@@ -27,10 +27,18 @@ impl From<std::io::Error> for ServiceError {
 pub fn load_modify_save<T>(
     mutate: impl FnOnce(&mut Vec<Todo>) -> Result<T, ServiceError>,
 ) -> Result<(Vec<Todo>, T), ServiceError> {
+    load_modify_save_if_changed(|todos| mutate(todos).map(|value| (value, true)))
+}
+
+fn load_modify_save_if_changed<T>(
+    mutate: impl FnOnce(&mut Vec<Todo>) -> Result<(T, bool), ServiceError>,
+) -> Result<(Vec<Todo>, T), ServiceError> {
     let lock = storage::StorageLock::acquire()?;
-    let (mut todos, _) = storage::load_todos().map_err(ServiceError::from)?;
-    let value = mutate(&mut todos)?;
-    lock.save(&todos)?;
+    let (mut todos, _) = storage::load_todos()?;
+    let (value, changed) = mutate(&mut todos)?;
+    if changed {
+        lock.save(&todos)?;
+    }
     Ok((todos, value))
 }
 
@@ -119,10 +127,10 @@ pub fn delete_task(number: usize) -> Result<String, ServiceError> {
 
 /// 全タスクを削除し、削除された件数を返す
 pub fn clear_tasks() -> Result<usize, ServiceError> {
-    let (_, count) = load_modify_save(|todos| {
+    let (_, count) = load_modify_save_if_changed(|todos| {
         let count = todos.len();
         todos.clear();
-        Ok(count)
+        Ok((count, count > 0))
     })?;
     Ok(count)
 }
@@ -145,10 +153,11 @@ pub fn clear_tasks_if_unchanged(
 }
 
 pub fn complete_task(number: usize) -> Result<(String, bool), ServiceError> {
-    let (_, result) = load_modify_save(|todos| {
+    let (_, result) = load_modify_save_if_changed(|todos| {
         let index = validate_task_number(number, todos.len())?;
+        let changed = !todos[index].completed;
         todos[index].completed = true;
-        Ok((todos[index].text.clone(), true))
+        Ok(((todos[index].text.clone(), true), changed))
     })?;
     Ok(result)
 }
@@ -157,11 +166,13 @@ pub fn complete_task(number: usize) -> Result<(String, bool), ServiceError> {
 pub fn edit_task(number: usize, new_text: &str) -> Result<String, ServiceError> {
     validate_text(new_text)?;
 
-    let (_, old_text) = load_modify_save(|todos| {
+    let (_, old_text) = load_modify_save_if_changed(|todos| {
         let index = validate_task_number(number, todos.len())?;
-        let old = todos[index].text.clone();
-        todos[index].text = new_text.to_string();
-        Ok(old)
+        if todos[index].text == new_text {
+            return Ok((todos[index].text.clone(), false));
+        }
+        let old = std::mem::replace(&mut todos[index].text, new_text.to_string());
+        Ok((old, true))
     })?;
 
     Ok(old_text)
@@ -221,44 +232,25 @@ pub fn toggle_multiple(numbers: &[usize]) -> Result<Vec<(String, bool)>, Service
 
 /// 指定された順序で未完了タスクを並び替える（incomplete/complete分離→指定順配置→残り追加→complete末尾）
 pub fn apply_priority_order(ordered_numbers: &[usize]) -> Result<usize, ServiceError> {
-    use std::collections::HashMap;
-
     let (_, applied) = load_modify_save(|todos| {
         validate_task_numbers(ordered_numbers, todos.len())?;
-        let ordered_indices: Vec<usize> = ordered_numbers.iter().map(|n| n - 1).collect();
+        let mut remaining: Vec<_> = todos.drain(..).map(Some).collect();
 
-        // O(n) HashMap ルックアップで incomplete タスクのインデックスを管理
-        let mut incomplete_map: HashMap<usize, usize> = HashMap::with_capacity(todos.len());
-        let mut incomplete = Vec::new();
-        let mut complete = Vec::new();
-
-        for (i, todo) in todos.drain(..).enumerate() {
-            if todo.completed {
-                complete.push(todo);
-            } else {
-                incomplete_map.insert(i, incomplete.len());
-                incomplete.push(Some(todo));
+        for &number in ordered_numbers {
+            let todo = &mut remaining[number - 1];
+            if todo.as_ref().is_some_and(|todo| !todo.completed) {
+                todos.push(todo.take().unwrap());
             }
         }
+        let applied = todos.len();
 
-        let mut reordered = Vec::with_capacity(incomplete.len() + complete.len());
-
-        // ordered_indices から O(1) で incomplete タスクを取り出す
-        for index in &ordered_indices {
-            if let Some(&pos) = incomplete_map.get(index) {
-                if let Some(todo) = incomplete[pos].take() {
-                    reordered.push(todo);
-                }
+        // Keep unselected incomplete tasks in order, followed by completed tasks.
+        for todo in &mut remaining {
+            if todo.as_ref().is_some_and(|todo| !todo.completed) {
+                todos.push(todo.take().unwrap());
             }
         }
-
-        let applied = reordered.len();
-
-        // 残りの incomplete タスク（順序維持）
-        reordered.extend(incomplete.into_iter().flatten());
-        reordered.extend(complete);
-        *todos = reordered;
-
+        todos.extend(remaining.into_iter().flatten());
         Ok(applied)
     })?;
 
@@ -308,8 +300,71 @@ mod tests {
         let _guard = StorageGuard::new("complete");
         add_task("task").unwrap();
         complete_task(1).unwrap();
+        let path = storage::get_storage_path().unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
         complete_task(1).unwrap();
-        assert!(storage::load_todos().unwrap().0[0].completed);
+        let (todos, mtime) = storage::load_todos().unwrap();
+        assert!(todos[0].completed);
+        assert_eq!(mtime, Some(std::time::SystemTime::UNIX_EPOCH));
+    }
+
+    #[test]
+    fn unchanged_edit_and_empty_clear_preserve_file() {
+        let _guard = StorageGuard::new("no-op");
+        assert_eq!(clear_tasks().unwrap(), 0);
+        let path = storage::get_storage_path().unwrap();
+        assert!(!path.exists());
+
+        add_task("original").unwrap();
+        for empty in [false, true] {
+            if empty {
+                assert_eq!(clear_tasks().unwrap(), 1);
+            }
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap();
+            if empty {
+                assert_eq!(clear_tasks().unwrap(), 0);
+            } else {
+                assert_eq!(edit_task(1, "original").unwrap(), "original");
+            }
+            assert_eq!(
+                storage::get_modified_time().unwrap(),
+                Some(std::time::SystemTime::UNIX_EPOCH)
+            );
+        }
+    }
+
+    #[test]
+    fn priority_order_preserves_unselected_and_completed_order() {
+        let _guard = StorageGuard::new("priority-order");
+        storage::save_todos(&[
+            Todo::test("a"),
+            Todo::test_full("b", true, false),
+            Todo::test("c"),
+            Todo::test_full("d", true, false),
+            Todo::test("e"),
+        ])
+        .unwrap();
+        assert_eq!(apply_priority_order(&[4, 5, 3]).unwrap(), 2);
+        let todos = storage::load_todos().unwrap().0;
+        assert_eq!(
+            todos
+                .iter()
+                .map(|todo| todo.text.as_str())
+                .collect::<Vec<_>>(),
+            ["e", "c", "a", "b", "d"]
+        );
+        assert_eq!(apply_priority_order(&[]).unwrap(), 0);
+        assert_eq!(storage::load_todos().unwrap().0[0].text, "e");
     }
 
     #[test]

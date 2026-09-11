@@ -127,7 +127,7 @@ pub(crate) fn load_todos() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     };
     let metadata = file.metadata()?;
     check_file_size(&metadata)?;
-    let mut content = String::new();
+    let mut content = String::with_capacity(metadata.len() as usize);
     file.take(MAX_FILE_SIZE + 1).read_to_string(&mut content)?;
     if content.len() as u64 > MAX_FILE_SIZE {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "File too large"));
@@ -264,8 +264,15 @@ fn parse_importance(text: &str) -> (bool, &str) {
 }
 
 fn to_markdown(todos: &[Todo]) -> String {
-    // "# Todos\n\n" (9) + 各行の概算(20バイト) + 末尾改行
-    let mut buf = String::with_capacity(9 + todos.len() * 20 + 1);
+    let capacity = 9 + todos
+        .iter()
+        .map(|todo| {
+            7 + todo.text.len()
+                + usize::from(todo.important) * 4
+                + usize::from(todo.text.starts_with("[!]") || todo.text.starts_with('\\'))
+        })
+        .sum::<usize>();
+    let mut buf = String::with_capacity(capacity);
     buf.push_str("# Todos\n\n");
 
     for todo in todos {
