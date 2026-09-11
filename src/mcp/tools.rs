@@ -2,7 +2,6 @@ use serde_json::Value;
 
 use crate::service;
 use crate::storage;
-use crate::todo::Todo;
 
 pub(super) fn dispatch(name: &str, arguments: &Value) -> Result<String, String> {
     match name {
@@ -39,9 +38,12 @@ enum ListStatus {
 }
 
 fn parse_list_status(arguments: &Value) -> Result<ListStatus, String> {
-    let Some(status) = arguments.get("status").and_then(|v| v.as_str()) else {
+    let Some(value) = arguments.get("status") else {
         return Ok(ListStatus::All);
     };
+    let status = value
+        .as_str()
+        .ok_or("Invalid 'status' argument. Expected a string")?;
 
     match status {
         "all" => Ok(ListStatus::All),
@@ -60,19 +62,18 @@ fn parse_number_list_argument(arguments: &Value, key: &str) -> Result<Vec<usize>
         .enumerate()
         .map(|(i, v)| {
             v.as_u64()
-                .map(|n| n as usize)
+                .and_then(|n| usize::try_from(n).ok())
                 .ok_or_else(|| format!("{}[{}] must be an integer", key, i))
         })
         .collect()
 }
 
 fn parse_nonzero_number_argument(arguments: &Value) -> Result<usize, String> {
-    let value = arguments
-        .get("number")
-        .ok_or("Missing 'number' argument")?;
+    let value = arguments.get("number").ok_or("Missing 'number' argument")?;
     let number = value
         .as_u64()
-        .ok_or("'number' must be a positive integer")? as usize;
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("'number' must be a positive integer")?;
     if number == 0 {
         return Err("Task number must be >= 1".to_string());
     }
@@ -101,17 +102,13 @@ fn tool_list(arguments: &Value) -> Result<String, String> {
         return Ok(format!("No tasks. [{}]", location));
     }
 
-    let filtered: Vec<(usize, &Todo)> = todos
-        .iter()
-        .enumerate()
-        .filter(|(_, todo)| match status {
-            ListStatus::All => true,
-            ListStatus::Pending => !todo.completed,
-            ListStatus::Completed => todo.completed,
-        })
-        .collect();
+    let filtered = todos.iter().enumerate().filter(|(_, todo)| match status {
+        ListStatus::All => true,
+        ListStatus::Pending => !todo.completed,
+        ListStatus::Completed => todo.completed,
+    });
 
-    let mut lines = Vec::with_capacity(filtered.len() + 1);
+    let mut lines = Vec::new();
     for (i, todo) in filtered {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
         if todo.important {
@@ -208,18 +205,7 @@ fn tool_toggle_multiple(arguments: &Value) -> Result<String, String> {
 }
 
 fn tool_apply_priority_order(arguments: &Value) -> Result<String, String> {
-    let ordered_numbers = arguments
-        .get("ordered_numbers")
-        .and_then(|v| v.as_array())
-        .ok_or("Missing 'ordered_numbers' argument")?
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            v.as_u64()
-                .map(|n| n as usize)
-                .ok_or_else(|| format!("ordered_numbers[{}] must be an integer", i))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let ordered_numbers = parse_number_list_argument(arguments, "ordered_numbers")?;
 
     let applied = service::apply_priority_order(&ordered_numbers).map_err(|e| e.0)?;
 
@@ -270,8 +256,8 @@ mod tests {
         let _guard = StorageGuard::new("mcp-prio-range");
         tool_add(&json!({ "text": "A" })).expect("add");
         tool_add(&json!({ "text": "B" })).expect("add");
-        let err = tool_apply_priority_order(&json!({ "ordered_numbers": [3] }))
-            .expect_err("should fail");
+        let err =
+            tool_apply_priority_order(&json!({ "ordered_numbers": [3] })).expect_err("should fail");
         assert!(err.contains("not found"));
     }
 

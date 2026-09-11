@@ -16,8 +16,12 @@ struct McpHarness {
 impl McpHarness {
     fn spawn(cwd: &Path) -> Self {
         let exe = env!("CARGO_BIN_EXE_tui-todo");
+        let home = cwd.join("home");
+        std::fs::create_dir_all(&home).unwrap();
         let mut child = Command::new(exe)
             .arg("mcp")
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -342,4 +346,36 @@ fn mcp_e2e_bulk_operations_and_filters() {
 
     mcp.shutdown();
     std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");
+}
+
+#[test]
+fn mcp_rejects_oversized_input_and_recovers_for_next_request() {
+    let dir = common::unique_temp_dir("tui-todo-mcp-limit");
+    let mut mcp = McpHarness::spawn(&dir);
+    writeln!(mcp.stdin, "{}", "x".repeat(2 * 1_048_576)).unwrap();
+    mcp.stdin.flush().unwrap();
+    let mut line = String::new();
+    mcp.stdout.read_line(&mut line).unwrap();
+    let error: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(error["error"]["code"], -32700);
+    assert_eq!(mcp.request("ping", json!({}))["result"], json!({}));
+    mcp.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn mcp_init_switches_from_global_to_local_in_same_process() {
+    let dir = common::unique_temp_dir("tui-todo-mcp-init");
+    let mut mcp = McpHarness::spawn(&dir);
+    mcp.call_tool_text("tui_todo_add", json!({"text":"global task"}));
+    mcp.call_tool_text("tui_todo_init", json!({}));
+    mcp.call_tool_text("tui_todo_add", json!({"text":"local task"}));
+    let list = mcp.call_tool_text("tui_todo_list", json!({}));
+    assert!(list.contains("local task"));
+    assert!(!list.contains("global task"));
+    let global = std::fs::read_to_string(dir.join("home/.tui-todo/todos.md")).unwrap();
+    assert!(global.contains("global task"));
+    assert!(!global.contains("local task"));
+    mcp.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
 }

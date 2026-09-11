@@ -1,6 +1,6 @@
 mod tools;
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 
 #[derive(Deserialize)]
 struct JsonRpcRequest {
-    #[allow(dead_code)]
     jsonrpc: String,
     id: Option<Value>,
     method: String,
@@ -60,35 +59,31 @@ pub fn run() -> anyhow::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
 
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.is_empty() {
-            continue;
+    let mut reader = stdin.lock();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let bytes = reader
+            .by_ref()
+            .take((MAX_JSON_LINE_LENGTH + 1) as u64)
+            .read_until(b'\n', &mut line)?;
+        if bytes == 0 {
+            break;
         }
-
-        if line.len() > MAX_JSON_LINE_LENGTH {
-            let response = JsonRpcResponse::error(
+        let response = if line.len() > MAX_JSON_LINE_LENGTH {
+            // Drain the rest without allocating for an arbitrarily large request.
+            if line.last() != Some(&b'\n') {
+                reader.skip_until(b'\n')?;
+            }
+            Some(JsonRpcResponse::error(
                 Value::Null,
                 -32700,
-                format!(
-                    "Request too large ({} bytes, max {} bytes)",
-                    line.len(),
-                    MAX_JSON_LINE_LENGTH
-                ),
-            );
-            let response_json = serde_json::to_string(&response)?;
-            writeln!(stdout, "{}", response_json)?;
-            stdout.flush()?;
+                "Request too large (max 1048576 bytes)".to_string(),
+            ))
+        } else if line.iter().all(u8::is_ascii_whitespace) {
             continue;
-        }
-
-        let response = match serde_json::from_str::<JsonRpcRequest>(&line) {
-            Ok(request) => handle_request(request),
-            Err(e) => Some(JsonRpcResponse::error(
-                Value::Null,
-                -32700,
-                format!("Parse error: {}", e),
-            )),
+        } else {
+            parse_request(&line)
         };
 
         // 通知（idなし）の場合はレスポンスを返さない
@@ -102,7 +97,45 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn parse_request(line: &[u8]) -> Option<JsonRpcResponse> {
+    let value: Value = match serde_json::from_slice(line) {
+        Ok(value) => value,
+        Err(error) => {
+            return Some(JsonRpcResponse::error(
+                Value::Null,
+                -32700,
+                format!("Parse error: {error}"),
+            ))
+        }
+    };
+    let id = value.get("id").cloned();
+    match serde_json::from_value::<JsonRpcRequest>(value) {
+        Ok(mut request) => {
+            // Preserve an explicit null ID, which is distinct from a notification.
+            request.id = id;
+            handle_request(request)
+        }
+        Err(_) => Some(JsonRpcResponse::error(
+            Value::Null,
+            -32600,
+            "Invalid Request".to_string(),
+        )),
+    }
+}
+
 fn handle_request(request: JsonRpcRequest) -> Option<JsonRpcResponse> {
+    if request.jsonrpc != "2.0"
+        || request
+            .id
+            .as_ref()
+            .is_some_and(|id| !id.is_null() && !id.is_string() && !id.is_number())
+    {
+        return Some(JsonRpcResponse::error(
+            Value::Null,
+            -32600,
+            "Invalid Request".to_string(),
+        ));
+    }
     // 通知（idなし）かリクエスト（idあり）かを判定
     let is_notification = request.id.is_none();
     let id = request.id.unwrap_or(Value::Null);
@@ -116,6 +149,7 @@ fn handle_request(request: JsonRpcRequest) -> Option<JsonRpcResponse> {
     // リクエストの処理（レスポンス必要）
     let result = match request.method.as_str() {
         "initialize" => handle_initialize(),
+        "ping" => Ok(json!({})),
         "tools/list" => handle_tools_list(),
         "tools/call" => handle_tools_call(&request.params),
         _ => Err((-32601, format!("Method not found: {}", request.method))),
@@ -321,6 +355,28 @@ mod tests {
         value["content"][0]["text"]
             .as_str()
             .expect("content[0].text should be string")
+    }
+
+    #[test]
+    fn malformed_json_and_invalid_envelopes_have_distinct_errors() {
+        assert_eq!(parse_request(b"{").unwrap().error.unwrap().code, -32700);
+        for request in [
+            json!({"jsonrpc":"1.0", "id":1, "method":"ping"}),
+            json!({"jsonrpc":"2.0", "id":{}, "method":"ping"}),
+            json!({"jsonrpc":"2.0", "id":1, "method":42}),
+            json!({}),
+        ] {
+            let response = parse_request(&serde_json::to_vec(&request).unwrap()).unwrap();
+            assert_eq!(response.error.unwrap().code, -32600);
+        }
+    }
+
+    #[test]
+    fn null_id_is_answered_and_notifications_are_silent() {
+        let response = parse_request(br#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#).unwrap();
+        assert_eq!(response.id, Value::Null);
+        assert_eq!(response.result, Some(json!({})));
+        assert!(parse_request(br#"{"jsonrpc":"2.0","method":"ping"}"#).is_none());
     }
 
     #[test]
