@@ -43,9 +43,12 @@ tui-todo path             # Show the storage path
 | `Tab` | Switch between all and pending tasks |
 | `d` | Delete |
 | `v` | View full text |
+| `?` | Show all controls |
 | `q` / `Ctrl+C` | Quit |
 
-While editing, `Enter` saves and `Esc` cancels. Mouse selection and drag reordering are supported. Changes save immediately; deletion has no undo.
+The list fills the screen until you add or edit. Press `?` for all controls, scroll with up/down, and close with `?`, `Esc`, or `q`.
+
+While editing, left/right and `Home`/`End` move the cursor, `Backspace`/`Delete` remove text, `Enter` saves, and `Esc` cancels. Long input scrolls with the cursor. Mouse selection and drag reordering are supported. Changes save immediately; deletion has no undo.
 
 ## Storage
 

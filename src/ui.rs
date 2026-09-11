@@ -33,22 +33,30 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Min(3),
-            Constraint::Length(3),
+            Constraint::Length(if app.input_mode == InputMode::Normal {
+                0
+            } else {
+                3
+            }),
             Constraint::Length(1),
         ])
         .split(frame.area());
 
     app.list_area = chunks[0];
     draw_todo_list(frame, app, chunks[0]);
-    draw_input(frame, app, chunks[1]);
-    draw_help(frame, app, chunks[2]);
-
-    if app.conflict_detected {
-        draw_conflict_dialog(frame);
+    if app.input_mode != InputMode::Normal {
+        draw_input(frame, app, chunks[1]);
     }
+    draw_help(frame, app, chunks[2]);
 
     if app.show_detail {
         draw_detail_popup(frame, app);
+    }
+    if app.show_help {
+        draw_help_popup(frame, app);
+    }
+    if app.conflict_detected {
+        draw_conflict_dialog(frame);
     }
 }
 
@@ -299,219 +307,90 @@ fn take_prefix_by_width(text: &str, max_width: usize) -> String {
     result
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum HelpContext {
-    Normal,
-    Adding,
-    Editing,
-    Conflict,
-}
-
-#[derive(Clone, Copy)]
-struct HelpChip {
-    key: &'static str,
-    label: &'static str,
-}
-
-fn help_context(mode: InputMode, conflict: bool) -> HelpContext {
-    if conflict {
-        HelpContext::Conflict
-    } else {
-        match mode {
-            InputMode::Normal => HelpContext::Normal,
-            InputMode::Adding => HelpContext::Adding,
-            InputMode::Editing => HelpContext::Editing,
-        }
-    }
-}
-
-const NORMAL_CHIPS: &[HelpChip] = &[
-    HelpChip {
-        key: "a",
-        label: "Add",
-    },
-    HelpChip {
-        key: "e",
-        label: "Edit",
-    },
-    HelpChip {
-        key: "d",
-        label: "Del",
-    },
-    HelpChip {
-        key: "Enter",
-        label: "Toggle",
-    },
-    HelpChip {
-        key: "v",
-        label: "View",
-    },
-    HelpChip {
-        key: "J/K",
-        label: "Move",
-    },
-    HelpChip {
-        key: "q",
-        label: "Quit",
-    },
-    HelpChip {
-        key: "!",
-        label: "Mark",
-    },
-];
-
-const ADDING_CHIPS: &[HelpChip] = &[
-    HelpChip {
-        key: "Enter",
-        label: "Confirm",
-    },
-    HelpChip {
-        key: "Esc",
-        label: "Cancel",
-    },
-];
-
-const EDITING_CHIPS: &[HelpChip] = &[
-    HelpChip {
-        key: "Enter",
-        label: "Confirm",
-    },
-    HelpChip {
-        key: "Esc",
-        label: "Cancel",
-    },
-];
-
-const CONFLICT_CHIPS: &[HelpChip] = &[
-    HelpChip {
-        key: "l",
-        label: "Keep",
-    },
-    HelpChip {
-        key: "r",
-        label: "Reload",
-    },
-    HelpChip {
-        key: "Esc",
-        label: "Reload",
-    },
-    HelpChip {
-        key: "q",
-        label: "Quit",
-    },
-];
-
-fn base_help_chips(context: HelpContext) -> &'static [HelpChip] {
-    match context {
-        HelpContext::Normal => NORMAL_CHIPS,
-        HelpContext::Adding => ADDING_CHIPS,
-        HelpContext::Editing => EDITING_CHIPS,
-        HelpContext::Conflict => CONFLICT_CHIPS,
-    }
-}
-
-fn fallback_help_text(context: HelpContext) -> &'static str {
-    match context {
-        HelpContext::Normal => "[NORMAL] a d Enter v q",
-        HelpContext::Adding => "[ADDING] Enter Esc",
-        HelpContext::Editing => "[EDITING] Enter Esc",
-        HelpContext::Conflict => "[CONFLICT] l r Esc q",
-    }
-}
-
-fn context_badge(context: HelpContext) -> (&'static str, Color) {
-    match context {
-        HelpContext::Normal => ("NORMAL", Color::Gray),
-        HelpContext::Adding => ("ADDING", Color::Yellow),
-        HelpContext::Editing => ("EDITING", Color::Yellow),
-        HelpContext::Conflict => ("CONFLICT", Color::Yellow),
-    }
-}
-
 fn build_help_line(mode: InputMode, conflict: bool, width: u16) -> Line<'static> {
-    if width == 0 {
-        return Line::default();
-    }
-
-    let context = help_context(mode, conflict);
-    let (badge, badge_color) = context_badge(context);
-    let chips = base_help_chips(context);
-
-    // フルラベル付き
-    let line = render_help_line(badge, badge_color, chips, true);
-    if line_width(&line) <= width as usize {
-        return line;
-    }
-
-    // Normal: "!" を除外（最後の要素）して再試行
-    let chips = if context == HelpContext::Normal {
-        let trimmed = &chips[..chips.len() - 1];
-        let line = render_help_line(badge, badge_color, trimmed, true);
-        if line_width(&line) <= width as usize {
-            return line;
-        }
-        trimmed
+    let (full, compact, minimum) = if conflict {
+        (
+            "l Keep local  r/Esc Reload  q Quit",
+            "l Keep  r/Esc Reload  q Quit",
+            "l/r/Esc/q",
+        )
+    } else if mode == InputMode::Normal {
+        (
+            "? Help  a Add  Enter Done  q Quit",
+            "? Help  a Add  q Quit",
+            "? Help",
+        )
     } else {
-        chips
+        (
+            "Enter Save  Esc Cancel  Left/Right Move  Home/End",
+            "Enter Save  Esc Cancel",
+            "Enter/Esc",
+        )
     };
-
-    // ラベルなし
-    let line = render_help_line(badge, badge_color, chips, false);
-    if line_width(&line) <= width as usize {
-        return line;
-    }
-
-    // 末尾から1つずつ削って試行
-    for end in (1..chips.len()).rev() {
-        let line = render_help_line(badge, badge_color, &chips[..end], false);
-        if line_width(&line) <= width as usize {
-            return line;
-        }
-    }
-
-    let fallback = truncate_middle(fallback_help_text(context), width);
-    Line::from(Span::styled(fallback, Style::default().fg(Color::Gray)))
+    let text = [full, compact, minimum]
+        .into_iter()
+        .find(|text| text.width() <= width as usize)
+        .unwrap_or(minimum);
+    Line::from(Span::styled(text, Style::default().fg(Color::Gray)))
 }
 
-fn render_help_line(
-    badge: &'static str,
-    badge_color: Color,
-    chips: &[HelpChip],
-    with_labels: bool,
-) -> Line<'static> {
-    // badge(3) + chips × (separator(1) + bracket(2) + key(1) + label(2)) の最大容量
-    let mut spans = Vec::with_capacity(3 + chips.len() * 6);
+const HELP_TEXT: &str = "j/k or Up/Down  Select task
+a / e           Add / edit
+Enter           Toggle complete
+!               Toggle important
+J/K             Reorder
+d               Delete
+Tab             All / pending tasks
+v               View full text
+q / Ctrl+C      Quit
+? / Esc / q     Close help
 
-    let bracket = Style::default().fg(Color::Gray);
-    let badge_style = Style::default().fg(badge_color);
+Editing
+Left/Right      Move cursor
+Home/End        Start / end of text
+Backspace/Del   Delete before / at cursor
+Enter / Esc     Save / cancel
 
-    // badge
-    spans.push(Span::styled("[", bracket));
-    spans.push(Span::styled(badge, badge_style));
-    spans.push(Span::styled("]", bracket));
+Mouse           Select, scroll, drag to reorder
+Conflict        l Keep local, r/Esc Reload, q Quit";
 
-    let key_style = Style::default().fg(Color::Cyan);
-    let label_style = Style::default().fg(Color::Gray);
-
-    for chip in chips {
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled("[", bracket));
-        spans.push(Span::styled(chip.key, key_style));
-        if with_labels && !chip.label.is_empty() {
-            spans.push(Span::styled(" ", label_style));
-            spans.push(Span::styled(chip.label, label_style));
+fn draw_help_popup(frame: &mut Frame, app: &mut App) {
+    let area = frame.area();
+    let width = area.width.min(52);
+    let height = area.height.min(21);
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    let inner_width = width.saturating_sub(2) as usize;
+    let mut lines = Vec::new();
+    for line in HELP_TEXT.lines() {
+        let mut rest = line;
+        if rest.is_empty() {
+            lines.push(Line::default());
         }
-        spans.push(Span::styled("]", bracket));
+        while !rest.is_empty() && inner_width > 0 {
+            let part = take_prefix_by_width(rest, inner_width);
+            rest = &rest[part.len()..];
+            lines.push(Line::from(part));
+        }
     }
-
-    Line::from(spans)
-}
-
-fn line_width(line: &Line) -> usize {
-    line.spans
-        .iter()
-        .map(|span| span.content.as_ref().width())
-        .sum()
+    app.help_scroll = app.help_scroll.min(
+        lines
+            .len()
+            .saturating_sub(height.saturating_sub(2) as usize) as u16,
+    );
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Paragraph::new(lines).scroll((app.help_scroll, 0)).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(" ?/Esc/q Close | Up/Down Scroll "),
+        ),
+        popup,
+    );
 }
 
 fn draw_conflict_dialog(frame: &mut Frame) {
@@ -882,37 +761,91 @@ mod tests {
     }
 
     #[test]
-    fn help_line_compacts_normal_mode_on_small_width() {
-        let line = build_help_line(InputMode::Normal, false, 43);
-        let text = line_text(&line);
-        assert_eq!(text, "[NORMAL] [a] [e] [d] [Enter] [v] [J/K] [q]");
+    fn footer_keeps_help_discoverable_at_small_widths() {
+        for width in [6, 12, 20, 40, 80] {
+            let text = line_text(&build_help_line(InputMode::Normal, false, width));
+            assert!(text.contains("? Help"));
+            assert!(text.width() <= width as usize);
+        }
     }
 
     #[test]
-    fn help_line_compacts_conflict_mode_on_small_width() {
-        let line = build_help_line(InputMode::Normal, true, 24);
-        let text = line_text(&line);
-        assert_eq!(text, "[CONFLICT] [l] [r] [Esc]");
+    fn footer_shows_relevant_input_and_conflict_actions() {
+        for mode in [InputMode::Adding, InputMode::Editing] {
+            let text = line_text(&build_help_line(mode, false, 30));
+            assert!(text.contains("Enter Save"));
+            assert!(text.contains("Esc Cancel"));
+        }
+        let text = line_text(&build_help_line(InputMode::Normal, true, 40));
+        assert!(text.contains("l Keep local"));
+        assert!(text.contains("r/Esc Reload"));
     }
 
     #[test]
-    fn help_line_shows_chip_style_on_wide_width() {
-        let line = build_help_line(InputMode::Normal, false, 100);
-        let text = line_text(&line);
-        assert!(text.contains("[NORMAL]"));
-        assert!(text.contains("[a Add]"));
-        assert!(text.contains("[Enter Toggle]"));
-        assert!(text.contains("[q Quit]"));
-        assert!(text.contains("[! Mark]"));
-        assert!(!text.contains("j/"));
+    fn normal_mode_gives_input_rows_back_to_list() {
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        assert_eq!(app.list_area.height, 23);
+        app.start_adding();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        assert_eq!(app.list_area.height, 20);
+        app.cancel_adding();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        assert_eq!(app.list_area.height, 23);
     }
 
     #[test]
-    fn help_line_switches_layout_between_wide_and_narrow_width() {
-        let wide = line_text(&build_help_line(InputMode::Normal, false, 80));
-        let narrow = line_text(&build_help_line(InputMode::Normal, false, 38));
-        assert!(wide.contains("[a Add]"));
-        assert!(narrow.contains("[a]"));
+    fn help_modal_renders_full_key_reference() {
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        app.show_help = true;
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        for expected in [
+            "Select task",
+            "Toggle important",
+            "Home/End",
+            "Backspace/Del",
+            "Conflict",
+            "Close help",
+        ] {
+            assert!(text.contains(expected), "missing {expected}");
+        }
+    }
+
+    #[test]
+    fn short_help_modal_scrolls_to_last_actions_and_clamps_on_resize() {
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        app.show_help = true;
+        app.help_scroll = u16::MAX;
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(30, 8)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        assert!(app.help_scroll > 0 && app.help_scroll < u16::MAX);
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains("Reload, q Quit"));
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        assert_eq!(app.help_scroll, 0);
     }
 
     #[test]
@@ -1051,6 +984,9 @@ mod tests {
                 let mut app = App::new();
                 app.start_adding();
                 app.input_char('日');
+                terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+                app.cancel_adding();
+                app.show_help = true;
                 terminal.draw(|frame| draw(frame, &mut app)).unwrap();
             }
         }

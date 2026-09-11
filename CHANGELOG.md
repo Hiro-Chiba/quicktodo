@@ -11,11 +11,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Switch between all and pending tasks with `Tab`, preserving hidden completed positions when reordering.
 
+- Cursor movement and insertion/deletion within task input, with horizontal scrolling.
+- Scrollable `?` help with the full keyboard and mouse reference.
 - Optional file watching, disabled with `--no-default-features`.
 - Manual CI checks and tagged releases with binaries and checksums.
 
 ### Changed
 
+- Keep the task list expanded during normal use, showing input only when adding or editing.
+- Replace the dense footer with brief contextual controls.
 - Pin development and release builds to Rust 1.98.1, retaining Rust 1.90 compatibility.
 
 - Format only visible TUI rows and buffer CLI/MCP output.

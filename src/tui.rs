@@ -174,6 +174,19 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         return;
     }
 
+    if app.show_help {
+        match code {
+            KeyCode::Char('?') | KeyCode::Esc | KeyCode::Char('q') => app.show_help = false,
+            KeyCode::Char('j') | KeyCode::Down => {
+                app.help_scroll = app.help_scroll.saturating_add(1)
+            }
+            KeyCode::Char('k') | KeyCode::Up => app.help_scroll = app.help_scroll.saturating_sub(1),
+            _ => return,
+        }
+        app.needs_redraw = true;
+        return;
+    }
+
     // 詳細表示中はEsc/v/qで閉じる、それ以外は無視
     if app.show_detail {
         match code {
@@ -194,6 +207,12 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Char('K') => app.move_task_up(),
             KeyCode::Char('j') | KeyCode::Down => app.move_down(),
             KeyCode::Char('k') | KeyCode::Up => app.move_up(),
+            KeyCode::Char('?') => {
+                app.show_help = true;
+                app.help_scroll = 0;
+                app.drag = None;
+                app.needs_redraw = true;
+            }
             KeyCode::Char('a') => app.start_adding(),
             KeyCode::Char('e') => app.start_editing(),
             KeyCode::Char('d') => app.delete_selected(),
@@ -231,7 +250,11 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
 
 fn handle_mouse(app: &mut App, mouse: &MouseEvent) {
     // Adding/Editing モード、conflict/detail表示中は無視
-    if !matches!(app.input_mode, InputMode::Normal) || app.conflict_detected || app.show_detail {
+    if !matches!(app.input_mode, InputMode::Normal)
+        || app.conflict_detected
+        || app.show_detail
+        || app.show_help
+    {
         return;
     }
 
@@ -325,6 +348,8 @@ mod tests {
             last_modified: None,
             conflict_detected: false,
             show_detail: false,
+            show_help: false,
+            help_scroll: 0,
             save_error: None,
             needs_redraw: false,
             drag: None,
@@ -375,6 +400,81 @@ mod tests {
         app.start_adding();
         handle_key(&mut app, &tab);
         assert!(app.pending_only);
+    }
+
+    #[test]
+    fn help_modal_blocks_task_keys_and_mouse_until_closed() {
+        for close in [KeyCode::Char('?'), KeyCode::Esc, KeyCode::Char('q')] {
+            let mut app = make_app(
+                vec![Todo::test("keep"), Todo::test("other")],
+                InputMode::Normal,
+            );
+            app.list_area = Rect::new(0, 0, 40, 5);
+            app.drag = Some(DragState {
+                origin: 0,
+                current: 1,
+            });
+            handle_key(
+                &mut app,
+                &KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE),
+            );
+            assert!(app.show_help);
+            assert!(app.drag.is_none());
+            for code in [
+                KeyCode::Char('d'),
+                KeyCode::Char('a'),
+                KeyCode::Char('e'),
+                KeyCode::Enter,
+                KeyCode::Char('!'),
+                KeyCode::Char('J'),
+            ] {
+                handle_key(&mut app, &KeyEvent::new(code, KeyModifiers::NONE));
+            }
+            handle_mouse(
+                &mut app,
+                &MouseEvent {
+                    kind: MouseEventKind::ScrollDown,
+                    column: 5,
+                    row: 2,
+                    modifiers: KeyModifiers::NONE,
+                },
+            );
+            handle_mouse(
+                &mut app,
+                &MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: 5,
+                    row: 2,
+                    modifiers: KeyModifiers::NONE,
+                },
+            );
+            assert_eq!(app.todos.len(), 2);
+            assert_eq!(app.todos[0].text, "keep");
+            assert!(!app.todos[0].completed);
+            assert!(!app.todos[0].important);
+            assert_eq!(app.selected, 0);
+            assert_eq!(app.input_mode, InputMode::Normal);
+            assert!(app.drag.is_none());
+            handle_key(&mut app, &KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+            assert_eq!(app.help_scroll, 1);
+            assert_eq!(app.selected, 0);
+            handle_key(&mut app, &KeyEvent::new(close, KeyModifiers::NONE));
+            assert!(!app.show_help);
+            assert!(!app.should_quit);
+        }
+    }
+
+    #[test]
+    fn question_mark_is_text_in_input_modes() {
+        for mode in [InputMode::Adding, InputMode::Editing] {
+            let mut app = make_app(vec![], mode);
+            handle_key(
+                &mut app,
+                &KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE),
+            );
+            assert_eq!(app.input_buffer, "?");
+            assert!(!app.show_help);
+        }
     }
 
     #[test]
