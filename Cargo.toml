@@ -17,9 +17,8 @@ categories = ["command-line-utilities"]
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 crossterm = "0.29"
 dirs = "6.0"
-notify-debouncer-mini = { version = "0.7", optional = true }
 notify = { version = "8.2", optional = true }
-clap = { version = "4.5", features = ["derive"] }
+clap = { version = "4.5", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
 anyhow = "1.0"
 unicode-width = "0.2"
 serde = { version = "1.0", features = ["derive"] }
@@ -27,11 +26,11 @@ serde_json = "1.0"
 
 [features]
 default = ["watch"]
-watch = ["notify", "notify-debouncer-mini"]
+watch = ["dep:notify"]
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "s"
+lto = true
 codegen-units = 1
 panic = "abort"
 strip = true

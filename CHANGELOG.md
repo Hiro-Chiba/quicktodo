@@ -14,7 +14,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
-- Reduced idle work and rendering allocations.
+- Format only visible TUI rows and buffer CLI/MCP output.
+- Remove the debouncer dependency and coalesce watcher notifications into a bounded queue.
+- Skip unchanged saves and reduce allocations during loading and priority reordering.
+- Use size-oriented release optimization and full LTO; omit CLI color and typo suggestions.
 - Updated dependencies to resolve reported RustSec advisories.
 - Require Rust 1.90 or later.
 - Simplified bilingual READMEs and consolidated maintenance documentation.

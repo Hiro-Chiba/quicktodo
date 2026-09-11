@@ -25,9 +25,13 @@ The TUI retains its own editable state and checks for external changes before sa
 
 ## Performance and scope
 
-Keep startup synchronous and avoid work unrelated to the selected command. The TUI should redraw only when state changes. The default `watch` feature enables external-change notifications; builds without default features omit the watcher and its dependencies.
+Keep startup synchronous and avoid work unrelated to the selected command. The TUI redraws only when state changes and formats only visible rows. The default `watch` feature enables external-change notifications; builds without default features omit the watcher and its dependencies. Watcher notifications use a one-slot queue rather than a separate debounce thread.
 
 Prefer bounded input, predictable linear task operations, and the existing crates over new infrastructure. Measure representative workloads before making speed or memory claims. The core is intentionally feature-complete. Prefer fixes and compatibility improvements over new commands or configuration.
+
+CLI output and MCP responses are buffered. Unchanged completion, edit, and clear operations skip file replacement. Release builds use size optimization and full LTO. Smaller `opt-level = "z"` builds were rejected because they slowed MCP listing in local measurements.
+
+On macOS arm64 with Rust 1.98, the 2026-09-12 JST measurements reduced the default binary from 1,164,400 to 856,000 bytes. The same 10,000-task, 500-frame render benchmark fell from 1.708 seconds to 80 milliseconds. Reproduce it with `cargo test --release benchmark_large_list_rendering -- --ignored --nocapture`. These are local measurements, not cross-platform guarantees.
 
 ## Verification
 

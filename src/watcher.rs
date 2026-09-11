@@ -2,12 +2,9 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::sync::mpsc::SyncSender;
 
-use notify_debouncer_mini::{new_debouncer, DebouncedEvent, DebouncedEventKind};
-
-const DEBOUNCE_MS: u64 = 200;
+use notify::{Event, EventKind, RecommendedWatcher, Watcher};
 
 pub enum WatcherEvent {
     FileChanged,
@@ -15,17 +12,14 @@ pub enum WatcherEvent {
 
 pub fn start_watcher(
     path: &Path,
-    tx: Sender<WatcherEvent>,
-) -> anyhow::Result<notify_debouncer_mini::Debouncer<notify::RecommendedWatcher>> {
+    tx: SyncSender<WatcherEvent>,
+) -> anyhow::Result<RecommendedWatcher> {
     let watched_path = path.to_path_buf();
-    let mut debouncer = new_debouncer(
-        Duration::from_millis(DEBOUNCE_MS),
-        move |res: Result<Vec<DebouncedEvent>, notify::Error>| {
-            if let Ok(events) = res {
-                forward_events(events, &watched_path, &tx);
-            }
-        },
-    )?;
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
+        if let Ok(event) = res {
+            forward_event(event, &watched_path, &tx);
+        }
+    })?;
 
     if let Some(parent) = path.parent() {
         // ディレクトリが存在しない場合は作成
@@ -37,23 +31,21 @@ pub fn start_watcher(
                 fs::Permissions::from_mode(crate::storage::DIR_PERMISSIONS),
             )?;
         }
-        debouncer
-            .watcher()
-            .watch(parent, notify::RecursiveMode::NonRecursive)?;
+        watcher.watch(parent, notify::RecursiveMode::NonRecursive)?;
     }
 
-    Ok(debouncer)
+    Ok(watcher)
 }
 
-fn forward_events(events: Vec<DebouncedEvent>, path: &Path, tx: &Sender<WatcherEvent>) {
-    if events.iter().any(|event| {
-        event.path == path
-            && matches!(
-                event.kind,
-                DebouncedEventKind::Any | DebouncedEventKind::AnyContinuous
-            )
-    }) {
-        let _ = tx.send(WatcherEvent::FileChanged);
+fn forward_event(event: Event, path: &Path, tx: &SyncSender<WatcherEvent>) {
+    if event.need_rescan()
+        || (matches!(
+            event.kind,
+            EventKind::Any | EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+        ) && event.paths.iter().any(|changed| changed == path))
+    {
+        // One pending notification is enough. The TUI reloads the latest state.
+        let _ = tx.try_send(WatcherEvent::FileChanged);
     }
 }
 
@@ -81,8 +73,8 @@ mod tests {
         let path = base.join(".tui-todo").join("todos.md");
         assert!(!path.parent().expect("has parent").exists());
 
-        let (tx, _rx) = mpsc::channel();
-        let _debouncer = start_watcher(&path, tx).expect("watcher should start");
+        let (tx, _rx) = mpsc::sync_channel(1);
+        let _watcher = start_watcher(&path, tx).expect("watcher should start");
 
         assert!(path.parent().expect("has parent").exists());
 
@@ -90,32 +82,72 @@ mod tests {
     }
 
     #[test]
-    fn forward_events_filters_unrelated_paths_and_coalesces_changes() {
-        let (tx, rx) = mpsc::channel();
-        let events = vec![
-            DebouncedEvent {
-                path: PathBuf::from("a"),
-                kind: DebouncedEventKind::Any,
-            },
-            DebouncedEvent {
-                path: PathBuf::from("a"),
-                kind: DebouncedEventKind::AnyContinuous,
-            },
-        ];
-
-        forward_events(events, Path::new("a"), &tx);
-
-        let first = rx.recv().expect("first event");
+    fn changes_coalesce_until_the_receiver_consumes_them() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        for _ in 0..1_000 {
+            forward_event(
+                Event::new(EventKind::Any).add_path("a".into()),
+                Path::new("a"),
+                &tx,
+            );
+        }
+        assert!(matches!(rx.try_recv(), Ok(WatcherEvent::FileChanged)));
         assert!(rx.try_recv().is_err());
-        assert!(matches!(first, WatcherEvent::FileChanged));
-        forward_events(
-            vec![DebouncedEvent {
-                path: PathBuf::from("other"),
-                kind: DebouncedEventKind::Any,
-            }],
+        forward_event(
+            Event::new(EventKind::Any).add_path("a".into()),
+            Path::new("a"),
+            &tx,
+        );
+        assert!(rx.try_recv().is_ok());
+    }
+
+    #[test]
+    fn create_modify_remove_and_atomic_replacement_trigger_reload() {
+        use notify::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
+
+        let (tx, rx) = mpsc::sync_channel(1);
+        for kind in [
+            EventKind::Create(CreateKind::File),
+            EventKind::Modify(ModifyKind::Any),
+            EventKind::Remove(RemoveKind::File),
+        ] {
+            forward_event(Event::new(kind).add_path("a".into()), Path::new("a"), &tx);
+            assert!(rx.try_recv().is_ok(), "{kind:?}");
+        }
+        // Atomic saves report both the temporary source and destination paths.
+        let replacement = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path("temporary".into())
+            .add_path("a".into());
+        forward_event(replacement, Path::new("a"), &tx);
+        assert!(rx.try_recv().is_ok());
+    }
+
+    #[test]
+    fn unrelated_changes_and_reads_do_not_trigger_reload() {
+        use notify::event::AccessKind;
+
+        let (tx, rx) = mpsc::sync_channel(1);
+        forward_event(
+            Event::new(EventKind::Any).add_path("other".into()),
+            Path::new("a"),
+            &tx,
+        );
+        forward_event(
+            Event::new(EventKind::Access(AccessKind::Read)).add_path("a".into()),
             Path::new("a"),
             &tx,
         );
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn dropped_backend_events_trigger_a_rescan_without_paths() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        forward_event(
+            Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan),
+            Path::new("a"),
+            &tx,
+        );
+        assert!(rx.try_recv().is_ok());
     }
 }

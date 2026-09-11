@@ -87,11 +87,11 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
     let mut app = App::new();
 
     #[cfg(feature = "watch")]
-    let (_debouncer, rx) = {
-        let (tx, rx) = mpsc::channel();
+    let (_watcher, rx) = {
+        let (tx, rx) = mpsc::sync_channel(1);
         let storage_path = storage::get_storage_path()?;
-        let debouncer = watcher::start_watcher(&storage_path, tx)?;
-        (debouncer, rx)
+        let watcher = watcher::start_watcher(&storage_path, tx)?;
+        (watcher, rx)
     };
 
     #[cfg(feature = "watch")]
@@ -131,7 +131,6 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
         #[cfg(feature = "watch")]
         {
             if matches!(rx.try_recv(), Ok(WatcherEvent::FileChanged)) {
-                while rx.try_recv().is_ok() {}
                 reload_pending = true;
             }
             if reload_pending && app.reload_if_safe() {
