@@ -22,6 +22,7 @@ pub struct DragState {
 pub struct App {
     pub todos: Vec<Todo>,
     pub selected: usize,
+    pub pending_only: bool,
     pub list_state: ListState,
     pub input_mode: InputMode,
     pub input_buffer: String,
@@ -51,6 +52,7 @@ impl App {
         Self {
             todos,
             selected: 0,
+            pending_only: false,
             list_state,
             input_mode: InputMode::Normal,
             input_buffer: String::new(),
@@ -66,28 +68,69 @@ impl App {
         }
     }
 
-    /// 選択カーソルを1つ上に移動する
+    pub fn visible_indices(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        self.todos
+            .iter()
+            .enumerate()
+            .filter_map(|(index, todo)| (!self.pending_only || !todo.completed).then_some(index))
+    }
+
+    pub fn normalize_selection(&mut self) {
+        self.drag = None;
+        if !self.pending_only {
+            self.selected = self.selected.min(self.todos.len().saturating_sub(1));
+            self.list_state
+                .select((!self.todos.is_empty()).then_some(self.selected));
+            return;
+        }
+        let selected = self
+            .visible_indices()
+            .find(|&i| i >= self.selected)
+            .or_else(|| self.visible_indices().next_back());
+        self.selected = selected.unwrap_or(0);
+        let row = selected.and_then(|selected| self.visible_indices().position(|i| i == selected));
+        self.list_state.select(row);
+    }
+
+    pub fn toggle_filter(&mut self) {
+        self.pending_only = !self.pending_only;
+        self.normalize_selection();
+        *self.list_state.offset_mut() = 0;
+        self.needs_redraw = true;
+    }
+
     pub fn move_up(&mut self) {
-        if self.selected > 0 {
-            self.selected -= 1;
-            self.list_state.select(Some(self.selected));
+        let previous = self.todos[..self.selected]
+            .iter()
+            .rposition(|todo| !self.pending_only || !todo.completed);
+        if let Some(index) = previous {
+            self.selected = index;
+            self.normalize_selection();
             self.needs_redraw = true;
         }
     }
 
-    /// 選択カーソルを1つ下に移動する
     pub fn move_down(&mut self) {
-        if !self.todos.is_empty() && self.selected < self.todos.len() - 1 {
-            self.selected += 1;
-            self.list_state.select(Some(self.selected));
+        let start = (self.selected + 1).min(self.todos.len());
+        let next = self.todos[start..]
+            .iter()
+            .position(|todo| !self.pending_only || !todo.completed)
+            .map(|i| start + i);
+        if let Some(index) = next {
+            self.selected = index;
+            self.normalize_selection();
             self.needs_redraw = true;
         }
     }
 
     /// 選択中のタスクの完了状態をトグルして保存する
     pub fn toggle_selected(&mut self) {
+        if self.list_state.selected().is_none() {
+            return;
+        }
         if let Some(todo) = self.todos.get_mut(self.selected) {
             todo.toggle();
+            self.normalize_selection();
             self.save();
             self.needs_redraw = true;
         }
@@ -95,6 +138,9 @@ impl App {
 
     /// 選択中のタスクの重要フラグをトグルして保存する
     pub fn toggle_selected_important(&mut self) {
+        if self.list_state.selected().is_none() {
+            return;
+        }
         if let Some(todo) = self.todos.get_mut(self.selected) {
             todo.toggle_important();
             self.save();
@@ -104,16 +150,15 @@ impl App {
 
     /// 選択中のタスクを削除して保存する
     pub fn delete_selected(&mut self) {
+        if self.list_state.selected().is_none() {
+            return;
+        }
         if !self.todos.is_empty() {
             self.todos.remove(self.selected);
             if self.selected >= self.todos.len() && self.selected > 0 {
                 self.selected -= 1;
             }
-            if self.todos.is_empty() {
-                self.list_state.select(None);
-            } else {
-                self.list_state.select(Some(self.selected));
-            }
+            self.normalize_selection();
             self.save();
             self.needs_redraw = true;
         }
@@ -151,7 +196,7 @@ impl App {
             let text = self.input_buffer.trim().to_string();
             self.todos.push(Todo::new(text));
             self.selected = self.todos.len() - 1;
-            self.list_state.select(Some(self.selected));
+            self.normalize_selection();
             self.save();
         }
         self.input_mode = InputMode::Normal;
@@ -220,6 +265,9 @@ impl App {
 
     /// タスク編集モードに入り、選択中タスクのテキストを入力バッファにコピーする
     pub fn start_editing(&mut self) {
+        if self.list_state.selected().is_none() {
+            return;
+        }
         if !self.todos.is_empty() {
             self.input_buffer = self.todos[self.selected].text.clone();
             self.input_cursor = self.input_buffer.len();
@@ -257,43 +305,66 @@ impl App {
 
     /// 詳細ポップアップの表示/非表示をトグルする
     pub fn toggle_detail(&mut self) {
+        if self.list_state.selected().is_none() {
+            return;
+        }
         if !self.todos.is_empty() {
             self.show_detail = !self.show_detail;
             self.needs_redraw = true;
         }
     }
 
-    /// 選択中のタスクを1つ上に移動する
     pub fn move_task_up(&mut self) {
-        if self.selected > 0 && !self.todos.is_empty() {
-            self.todos.swap(self.selected, self.selected - 1);
-            self.selected -= 1;
-            self.list_state.select(Some(self.selected));
+        let previous = self.todos[..self.selected]
+            .iter()
+            .rposition(|todo| !self.pending_only || !todo.completed);
+        if let Some(index) = previous {
+            self.todos.swap(self.selected, index);
+            self.selected = index;
+            self.normalize_selection();
             self.save();
             self.needs_redraw = true;
         }
     }
 
-    /// 選択中のタスクを1つ下に移動する
     pub fn move_task_down(&mut self) {
-        if !self.todos.is_empty() && self.selected < self.todos.len() - 1 {
-            self.todos.swap(self.selected, self.selected + 1);
-            self.selected += 1;
-            self.list_state.select(Some(self.selected));
+        let start = (self.selected + 1).min(self.todos.len());
+        let next = self.todos[start..]
+            .iter()
+            .position(|todo| !self.pending_only || !todo.completed)
+            .map(|i| start + i);
+        if let Some(index) = next {
+            self.todos.swap(self.selected, index);
+            self.selected = index;
+            self.normalize_selection();
             self.save();
             self.needs_redraw = true;
         }
     }
 
-    /// タスクをorigin位置からtarget位置に移動する
+    /// Rotate visible slots, leaving hidden completed tasks in place.
     pub fn move_task_to(&mut self, origin: usize, target: usize) {
-        if origin == target || origin >= self.todos.len() || target >= self.todos.len() {
+        let slots: Vec<_> = self.visible_indices().collect();
+        let (Some(from), Some(to)) = (
+            slots.iter().position(|&i| i == origin),
+            slots.iter().position(|&i| i == target),
+        ) else {
+            return;
+        };
+        if from == to {
             return;
         }
-        let item = self.todos.remove(origin);
-        self.todos.insert(target, item);
+        if from < to {
+            for row in from..to {
+                self.todos.swap(slots[row], slots[row + 1]);
+            }
+        } else {
+            for row in (to..from).rev() {
+                self.todos.swap(slots[row], slots[row + 1]);
+            }
+        }
         self.selected = target;
-        self.list_state.select(Some(self.selected));
+        self.normalize_selection();
         self.save();
         self.needs_redraw = true;
     }
@@ -308,11 +379,7 @@ impl App {
         }
         let offset = self.list_state.offset();
         let index = offset + (row - content_start) as usize;
-        if index < self.todos.len() {
-            Some(index)
-        } else {
-            None
-        }
+        self.visible_indices().nth(index)
     }
 
     /// アプリケーションの終了フラグを立てる
@@ -345,7 +412,7 @@ impl App {
                 if self.todos.is_empty() {
                     self.list_state.select(None);
                 } else {
-                    self.list_state.select(Some(self.selected));
+                    self.normalize_selection();
                 }
                 self.needs_redraw = true;
             }
@@ -453,6 +520,7 @@ mod tests {
         App {
             todos,
             selected,
+            pending_only: false,
             list_state,
             input_mode: InputMode::Normal,
             input_buffer: String::new(),
@@ -466,6 +534,118 @@ mod tests {
             drag: None,
             list_area: Rect::default(),
         }
+    }
+
+    #[test]
+    fn pending_navigation_completion_and_empty_actions() {
+        let mut app = make_app_with(
+            vec![
+                Todo::test_full("hidden", true, false),
+                Todo::test("a"),
+                Todo::test_full("hidden2", true, false),
+                Todo::test("b"),
+            ],
+            0,
+        );
+        app.toggle_filter();
+        assert_eq!((app.selected, app.list_state.selected()), (1, Some(0)));
+        app.move_down();
+        assert_eq!((app.selected, app.list_state.selected()), (3, Some(1)));
+        app.toggle_selected();
+        assert_eq!((app.selected, app.list_state.selected()), (1, Some(0)));
+        app.toggle_selected();
+        assert_eq!(app.list_state.selected(), None);
+        app.delete_selected();
+        app.toggle_selected();
+        app.toggle_selected_important();
+        app.start_editing();
+        app.toggle_detail();
+        assert_eq!(app.todos.len(), 4);
+        assert!(app.todos.iter().all(|t| t.completed && !t.important));
+        assert_eq!(app.input_mode, InputMode::Normal);
+        assert!(!app.show_detail);
+        app.start_adding();
+        app.input_char('c');
+        app.confirm_adding();
+        assert_eq!((app.selected, app.list_state.selected()), (4, Some(0)));
+    }
+
+    #[test]
+    fn pending_reordering_keeps_hidden_slots_and_maps_hit_testing() {
+        let mut app = make_app_with(
+            vec![
+                Todo::test("a"),
+                Todo::test_full("hidden", true, true),
+                Todo::test("b"),
+                Todo::test("c"),
+            ],
+            0,
+        );
+        app.toggle_filter();
+        app.move_task_down();
+        assert_eq!(
+            app.todos
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "hidden", "a", "c"]
+        );
+        assert_eq!((app.selected, app.list_state.selected()), (2, Some(1)));
+        app.move_task_up();
+        app.move_task_to(0, 3);
+        assert_eq!(
+            app.todos
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "hidden", "c", "a"]
+        );
+        app.move_task_to(3, 0);
+        assert_eq!(
+            app.todos
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "hidden", "b", "c"]
+        );
+        app.list_area = Rect::new(0, 0, 40, 4);
+        *app.list_state.offset_mut() = 1;
+        assert_eq!(app.hit_test(1), Some(2));
+        assert_eq!(app.hit_test(2), Some(3));
+        app.drag = Some(DragState {
+            origin: 0,
+            current: 3,
+        });
+        app.toggle_filter();
+        assert!(app.drag.is_none());
+        assert_eq!(app.list_state.offset(), 0);
+        assert!(app.todos[1].completed && app.todos[1].important);
+    }
+
+    #[test]
+    fn pending_edit_delete_and_reload_keep_selection_visible() {
+        let mut app = make_app_with(
+            vec![
+                Todo::test("a"),
+                Todo::test_full("hidden", true, false),
+                Todo::test("b"),
+            ],
+            0,
+        );
+        app.toggle_filter();
+        app.move_down();
+        app.start_editing();
+        app.input_home();
+        app.input_char('B');
+        app.confirm_editing();
+        assert_eq!(app.todos[2].text, "Bb");
+        app.toggle_selected_important();
+        assert!(app.todos[2].important);
+        app.delete_selected();
+        assert_eq!((app.selected, app.list_state.selected()), (0, Some(0)));
+        app.reload();
+        assert_eq!((app.selected, app.list_state.selected()), (0, Some(0)));
+        assert_eq!(app.todos[1].text, "hidden");
     }
 
     #[test]

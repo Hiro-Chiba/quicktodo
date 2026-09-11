@@ -188,6 +188,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
 
     match app.input_mode {
         InputMode::Normal => match code {
+            KeyCode::Tab => app.toggle_filter(),
             KeyCode::Char('q') => app.quit(),
             KeyCode::Char('J') => app.move_task_down(),
             KeyCode::Char('K') => app.move_task_up(),
@@ -243,7 +244,7 @@ fn handle_mouse(app: &mut App, mouse: &MouseEvent) {
             }
             if let Some(index) = app.hit_test(mouse.row) {
                 app.selected = index;
-                app.list_state.select(Some(index));
+                app.normalize_selection();
                 app.drag = Some(DragState {
                     origin: index,
                     current: index,
@@ -254,11 +255,11 @@ fn handle_mouse(app: &mut App, mouse: &MouseEvent) {
         MouseEventKind::Drag(MouseButton::Left) => {
             if app.drag.is_some() {
                 let content_start = app.list_area.y + 1;
-                let last_index = app.todos.len().saturating_sub(1);
+                let last_index = app.visible_indices().next_back().unwrap_or(0);
                 let clamped = app
                     .hit_test(mouse.row)
                     .unwrap_or(if mouse.row < content_start {
-                        0
+                        app.visible_indices().next().unwrap_or(0)
                     } else {
                         last_index
                     });
@@ -315,6 +316,7 @@ mod tests {
         App {
             todos,
             selected,
+            pending_only: false,
             list_state,
             input_mode: mode,
             input_buffer: String::new(),
@@ -328,6 +330,51 @@ mod tests {
             drag: None,
             list_area: Rect::default(),
         }
+    }
+
+    #[test]
+    fn filter_key_and_mouse_use_visible_rows() {
+        let mut app = make_app(
+            vec![
+                Todo::test_full("hidden", true, false),
+                Todo::test("a"),
+                Todo::test_full("hidden2", true, false),
+                Todo::test("b"),
+            ],
+            InputMode::Normal,
+        );
+        app.list_area = Rect::new(0, 0, 40, 5);
+        let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+        app.conflict_detected = true;
+        handle_key(&mut app, &tab);
+        assert!(!app.pending_only);
+        app.conflict_detected = false;
+        handle_key(&mut app, &tab);
+        let mut mouse = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 5,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        handle_mouse(&mut app, &mouse);
+        assert_eq!((app.selected, app.list_state.selected()), (3, Some(1)));
+        mouse.kind = MouseEventKind::Drag(MouseButton::Left);
+        mouse.row = 0;
+        handle_mouse(&mut app, &mouse);
+        assert_eq!(app.drag.unwrap().current, 1);
+        mouse.kind = MouseEventKind::Up(MouseButton::Left);
+        handle_mouse(&mut app, &mouse);
+        assert_eq!(
+            app.todos
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["hidden", "b", "hidden2", "a"]
+        );
+        assert_eq!((app.selected, app.list_state.selected()), (1, Some(0)));
+        app.start_adding();
+        handle_key(&mut app, &tab);
+        assert!(app.pending_only);
     }
 
     #[test]

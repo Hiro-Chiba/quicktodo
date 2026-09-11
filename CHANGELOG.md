@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Switch between all and pending tasks with `Tab`, preserving hidden completed positions when reordering.
+
 - Optional file watching, disabled with `--no-default-features`.
 - Manual CI checks and tagged releases with binaries and checksums.
 

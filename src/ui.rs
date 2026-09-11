@@ -53,6 +53,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
+    let total = app.todos.len();
+    let completed = app.todos.iter().filter(|t| t.completed).count();
+    let visible_count = if app.pending_only {
+        total - completed
+    } else {
+        total
+    };
     let inner_width = area.width.saturating_sub(2); // left/right borders
     let row_width = inner_width.saturating_sub(2); // highlight symbol width ("> ")
 
@@ -60,7 +67,7 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
     // allocate and format only the rows that fit inside the borders.
     let visible_rows = area.height.saturating_sub(2) as usize;
     if inner_width > 0 && visible_rows > 0 {
-        let last = app.todos.len().saturating_sub(1);
+        let last = visible_count.saturating_sub(1);
         let mut offset = app.list_state.offset().min(last);
         if let Some(selected) = app.list_state.selected() {
             let selected = selected.min(last);
@@ -78,15 +85,21 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
             .map(|selected| selected.saturating_sub(offset)),
     );
 
-    let items: Vec<ListItem> = if app.todos.is_empty() {
-        let empty_hint = truncate_middle("No tasks yet. Press 'a' to add one.", row_width);
+    let items: Vec<ListItem> = if visible_count == 0 {
+        let hint = if app.pending_only {
+            "No pending tasks. a to add, Tab for all."
+        } else {
+            "No tasks yet. Press 'a' to add one."
+        };
+        let empty_hint = truncate_middle(hint, row_width);
         vec![ListItem::new(Line::from(Span::styled(
             empty_hint,
             Style::default().fg(Color::Gray),
         )))]
     } else {
-        let mut items = Vec::with_capacity(visible_rows.min(app.todos.len()));
-        for (i, todo) in app.todos.iter().enumerate().skip(offset).take(visible_rows) {
+        let mut items = Vec::with_capacity(visible_rows.min(visible_count));
+        for i in app.visible_indices().skip(offset).take(visible_rows) {
+            let todo = &app.todos[i];
             let mut style = todo_style(todo);
             if let Some(ref drag) = app.drag {
                 if i == drag.origin {
@@ -103,11 +116,13 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
         items
     };
 
-    let completed = app.todos.iter().filter(|t| t.completed).count();
-    let total = app.todos.len();
     let mut title = String::with_capacity(20);
     use std::fmt::Write;
-    let _ = write!(title, "Todos [{}/{}]", completed, total);
+    if app.pending_only {
+        let _ = write!(title, "Pending [{}]", visible_count);
+    } else {
+        let _ = write!(title, "All [{}/{}]", completed, total);
+    }
 
     let list = List::new(items)
         .block(Block::default().borders(Borders::ALL).title(title))
@@ -745,11 +760,67 @@ mod tests {
                 })
                 .collect();
             let reference = List::new(items)
-                .block(
-                    Block::default()
-                        .borders(Borders::ALL)
-                        .title("Todos [50/100]"),
+                .block(Block::default().borders(Borders::ALL).title("All [50/100]"))
+                .highlight_style(selected_todo_style())
+                .highlight_symbol(HIGHLIGHT_SYMBOL);
+            let mut expected = Buffer::empty(area);
+            StatefulWidget::render(reference, area, &mut expected, &mut reference_state);
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| draw_todo_list(frame, &mut app, area))
+                .unwrap();
+            assert_eq!(terminal.backend().buffer(), &expected);
+            assert_eq!(app.list_state, reference_state);
+        }
+    }
+
+    #[test]
+    fn pending_viewport_matches_full_list_when_scrolling_and_resizing() {
+        use ratatui::{buffer::Buffer, widgets::StatefulWidget};
+
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        app.todos = (0..100)
+            .map(|index| {
+                Todo::test_full(
+                    &format!("Task {index} 日本語"),
+                    index % 2 == 0,
+                    index % 3 == 0,
                 )
+            })
+            .collect();
+        app.pending_only = true;
+        let mut reference_state = ListState::default();
+        for (width, height, selected) in [
+            (40, 8, Some(0)),
+            (40, 8, Some(99)),
+            (40, 8, Some(96)),
+            (20, 4, Some(96)),
+            (60, 15, Some(96)),
+            (40, 8, Some(40)),
+            (40, 8, None),
+            (40, 8, Some(usize::MAX)),
+            (1, 8, Some(0)),
+            (40, 2, Some(0)),
+            (40, 8, Some(0)),
+        ] {
+            app.list_state.select(selected);
+            reference_state.select(selected);
+            let area = Rect::new(0, 0, width, height);
+            let items: Vec<_> = app
+                .todos
+                .iter()
+                .filter(|todo| !todo.completed)
+                .map(|todo| {
+                    ListItem::new(Line::from(Span::styled(
+                        format_todo_row(todo, width.saturating_sub(4)),
+                        todo_style(todo),
+                    )))
+                })
+                .collect();
+            let reference = List::new(items)
+                .block(Block::default().borders(Borders::ALL).title("Pending [50]"))
                 .highlight_style(selected_todo_style())
                 .highlight_symbol(HIGHLIGHT_SYMBOL);
             let mut expected = Buffer::empty(area);

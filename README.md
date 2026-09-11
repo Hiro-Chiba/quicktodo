@@ -40,6 +40,7 @@ tui-todo path             # Show the storage path
 | `Enter` | Toggle complete |
 | `!` | Toggle important |
 | `J/K` | Reorder |
+| `Tab` | Switch between all and pending tasks |
 | `d` | Delete |
 | `v` | View full text |
 | `q` / `Ctrl+C` | Quit |
