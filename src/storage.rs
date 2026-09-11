@@ -303,16 +303,19 @@ pub(crate) struct StorageGuard {
 #[cfg(test)]
 impl StorageGuard {
     pub(crate) fn new(prefix: &str) -> Self {
+        static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("system time before unix epoch")
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "tui-todo-{}-{}-{}",
+            "tui-todo-{}-{}-{}-{}",
             prefix,
             std::process::id(),
-            nanos
+            nanos,
+            id
         ));
         fs::create_dir_all(&dir).expect("failed to create temp dir");
         let path = dir.join(STORAGE_FILENAME);
@@ -332,6 +335,37 @@ impl Drop for StorageGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parallel_guards_with_same_prefix_keep_storage_independent() {
+        let barrier = std::sync::Barrier::new(16);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..16)
+                .map(|index| {
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        let guard = StorageGuard::new("same-prefix");
+                        let path = get_storage_path().unwrap();
+                        let text = format!("task {index}");
+                        let saved = save_todos(&[Todo::new(text.clone())]);
+                        barrier.wait();
+                        let loaded = load_todos();
+                        drop(guard);
+                        saved.unwrap();
+                        assert_eq!(loaded.unwrap().0[0].text, text);
+                        path
+                    })
+                })
+                .collect();
+            let paths: std::collections::HashSet<_> = handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect();
+            assert_eq!(paths.len(), 16);
+            assert!(paths.iter().all(|path| !path.exists()));
+        });
+    }
 
     #[test]
     fn markdown_roundtrip_preserves_literal_markers_and_whitespace() {
