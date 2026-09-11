@@ -2,17 +2,17 @@
 
 ## Overview
 
-tui-todo is a small Rust terminal task manager with a TUI, CLI, and MCP server. It stores tasks in a dedicated Markdown file.
+tui-todo is a small Rust terminal todo list with a TUI, CLI, and MCP server.
 
 ## Docs
 
 - [Architecture](docs/architecture.md)
-- [Quality review](docs/quality-review.md)
-- [Minimal scope](MINIMAL_POLICY.md)
-- [Release guide](docs/RELEASE_GUIDE.md)
+- [Releasing](docs/releasing.md)
 
 ## Rules
 
-Keep the core workflow small and preserve the CLI, MCP tools, and storage format whenever possible. Add dependencies only when the standard library and existing crates are insufficient. Keep English and Japanese user documentation consistent. Run formatting, linting, and tests with both default features and no default features before completing code changes.
+Keep the core feature set small. Prioritize bug fixes, data safety, and compatibility over new commands or configuration. Preserve existing CLI, MCP, and storage behavior when possible. Add dependencies only when existing crates and the standard library are insufficient.
 
-Run CI locally before pushing to the default branch. GitHub Actions CI is manual to conserve resources. Make commits that each cover one meaningful change.
+Keep usage in the English and Japanese READMEs, release history in CHANGELOG.md, and design and release details in docs. Update existing documents instead of adding separate policies, plans, or session reports.
+
+Run the local checks in README.md before pushing code changes. Test default and no-default-feature builds. GitHub Actions CI is manual to conserve resources. Push focused commits to the default branch.

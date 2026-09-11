@@ -1,22 +1,14 @@
 # tui-todo
 
-[![CI](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[日本語](./README.ja.md)
+[日本語](README.ja.md) · [Changelog](CHANGELOG.md)
 
-A small terminal task manager with a TUI, CLI, and MCP server. Tasks stay in a local Markdown file. No account, database, or background service is required.
-
-## Project Status
-
-Feature-complete for the minimal core scope.  
-New features are generally frozen; focus is on bug fixes, safety, and documentation quality.
+A small terminal todo list with keyboard controls, Markdown storage, and an MCP server.
 
 ## Installation
 
-Requires Rust 1.90 or later. CI covers Linux, macOS, and Windows.
-
-Install from source.
+Requires Rust 1.90 or later. Supports Linux, macOS, and Windows.
 
 ```bash
 git clone https://github.com/Hiro-Chiba/tui-todo.git
@@ -24,68 +16,45 @@ cd tui-todo
 cargo install --locked --path .
 ```
 
-For fewer dependencies, add `--no-default-features` when installing. This disables automatic reload of external edits; restart the TUI to load them.
+Add `--no-default-features` to omit file watching and its dependencies. External edits then require restarting the TUI.
 
 ## Usage
 
-### TUI Mode
-
 ```bash
-tui-todo
+tui-todo                  # Open the TUI
+tui-todo add "Write docs" # Add a task
+tui-todo list             # List tasks
+tui-todo done 1           # Mark task 1 completed
+tui-todo delete 1         # Delete task 1
+tui-todo clear            # Delete all, with confirmation
+tui-todo init             # Use local storage in this directory
+tui-todo path             # Show the storage path
 ```
+
+## Keybindings
 
 | Key | Action |
-|-----|--------|
-| `j` / `↓` | Move down |
-| `k` / `↑` | Move up |
-| `a` | Add task |
-| `e` | Edit task |
-| `J` / `K` | Move task down / up |
-| `d` | Delete |
-| `!` | Toggle important (red for active, muted when completed) |
-| `v` | View detail |
+| --- | --- |
+| `j/k` or arrows | Select task |
+| `a` / `e` | Add / edit |
 | `Enter` | Toggle complete |
+| `!` | Toggle important |
+| `J/K` | Reorder |
+| `d` | Delete |
+| `v` | View full text |
 | `q` / `Ctrl+C` | Quit |
 
-While adding or editing, `Enter` saves and `Esc` cancels. Deletion is saved immediately and has no undo.
+While editing, `Enter` saves and `Esc` cancels. Mouse selection and drag reordering are supported. Changes save immediately; deletion has no undo.
 
-Visual rule: completed tasks always stay dim (including `!` tasks), and selecting a row does not override that row color.
+## Storage
 
-### CLI Mode
+Tasks live in `~/.tui-todo/todos.md`. Run `tui-todo init` to use `./.tui-todo/todos.md` instead. Only the current directory is checked, not its parents. Task numbers are list positions and change after deletion or reordering.
 
-```bash
-tui-todo add "task name"   # Add
-tui-todo list              # List
-tui-todo done 1            # Complete (by number)
-tui-todo delete 1          # Delete (by number)
-tui-todo clear             # Clear all (with confirmation)
-tui-todo clear -f          # Clear all (force)
-tui-todo init              # Initialize local
-tui-todo path              # Show save location
-```
+The file uses Markdown checkboxes and an optional `[!]` importance marker. It is a dedicated task file; unrelated prose is discarded on save. Writes are coordinated between tui-todo processes. Avoid editing the file externally while another process saves.
 
-## Save Location
+## MCP
 
-- **Local (priority)**: `./.tui-todo/todos.md` (created with `init`)
-- **Global (fallback)**: `~/.tui-todo/todos.md`
-
-```bash
-# For per-project management
-cd ~/my-project
-tui-todo init
-```
-
-The working directory selects local storage; parent directories are not searched. Use `path` to check the selected file. Task numbers are current, one-based list positions and change after deletion or reordering.
-
-Storage uses `- [ ] task` / `- [x] completed task`. Treat it as a dedicated task file. Headings and other prose from a general Markdown document are not preserved when saving.
-
-File locks coordinate writes between tui-todo processes. External editors may ignore these locks; avoid editing the file while another process is saving.
-
-## AI Integration (MCP)
-
-### Claude Code
-
-Create `.mcp.json` in project root:
+Run `tui-todo mcp` as a stdio server. For clients using JSON configuration, add this server entry.
 
 ```json
 {
@@ -98,72 +67,21 @@ Create `.mcp.json` in project root:
 }
 ```
 
-### Codex
-
-Add via CLI:
-
-```bash
-codex mcp add tui-todo -- tui-todo mcp
-```
-
-Or add to `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.tui-todo]
-command = "tui-todo"
-args = ["mcp"]
-```
-
-### MCP Tools
-
-| Tool | Description |
-|------|-------------|
-| `tui_todo_add` | Add task |
-| `tui_todo_list` | List tasks (`status`: `all`/`pending`/`completed`) |
-| `tui_todo_toggle` | Toggle complete |
-| `tui_todo_delete` | Delete task |
-| `tui_todo_toggle_multiple` | Toggle complete for multiple tasks |
-| `tui_todo_delete_multiple` | Delete multiple tasks (atomic) |
-| `tui_todo_clear` | Clear all |
-| `tui_todo_init` | Initialize local |
-| `tui_todo_edit` | Edit task text |
-| `tui_todo_toggle_important` | Toggle important flag |
-| `tui_todo_apply_priority_order` | Apply AI priority order (completed tasks stay at end) |
-
-### Examples
-
-```
-"Add bug fix to tasks" → tui_todo_add
-"Show task list" → tui_todo_list
-"Show pending tasks only" → tui_todo_list({"status":"pending"})
-"Toggle #1 between done and pending" → tui_todo_toggle
-"Mark #3, #11, #12 as done/undone" → tui_todo_toggle_multiple
-"Delete #17, #18, #19 together" → tui_todo_delete_multiple
-"Clear all tasks" → tui_todo_clear
-"Mark #2 as important" → tui_todo_toggle_important
-"Apply priority order [3,1,2]" → tui_todo_apply_priority_order
-```
+The client discovers tools for adding, listing, editing, completing, deleting, and reordering tasks. Start the server in your project directory to use local storage.
 
 ## Development
 
-CI runs manually through GitHub Actions. Run the local checks before pushing to the default branch.
+Keep the core small. Contributions should focus on fixes, data safety, and compatibility.
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
-cargo test --locked --no-default-features  # Build without watch feature
+cargo test --locked --no-default-features
 ```
 
-The `watch` feature (file change monitoring via `notify`) is enabled by default. Use `--no-default-features` to build without it.
-
-## Release
-
-- [Release Guide](docs/RELEASE_GUIDE.md)
-- [Changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md)
-- [Minimal Policy](MINIMAL_POLICY.md)
+Run checks locally before pushing. GitHub Actions CI is manual. See [architecture](docs/architecture.md) and [releasing](docs/releasing.md) for maintenance details.
 
 ## License
 

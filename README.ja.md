@@ -1,22 +1,14 @@
 # tui-todo
 
-[![CI](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/tui-todo/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-TUI・CLI・MCPサーバーを備えた、小さなターミナルタスク管理ツールです。タスクはローカルのMarkdownファイルに保存し、アカウント・データベース・常駐サービスは不要です。
+[English](README.md) · [変更履歴](CHANGELOG.md)
 
-[English](./README.md)
-
-## プロジェクト状態
-
-ミニマルなコア用途に対しては機能完成とみなします。  
-新機能追加は原則凍結し、バグ修正・安全性・ドキュメント品質の改善を優先します。
+キーボード操作、Markdown保存、MCPサーバーを備えた、小さなターミナルTodoリストです。
 
 ## インストール
 
-Rust 1.90以降が必要です。Linux・macOS・WindowsをCIで検証します。
-
-ソースからインストールします。
+Rust 1.90以降が必要です。Linux・macOS・Windowsに対応しています。
 
 ```bash
 git clone https://github.com/Hiro-Chiba/tui-todo.git
@@ -24,68 +16,45 @@ cd tui-todo
 cargo install --locked --path .
 ```
 
-ファイル変更監視の依存を省く場合は、インストール時に `--no-default-features` を追加してください。このビルドでは外部編集が自動反映されないため、再起動して読み込み直します。
+`--no-default-features` を追加すると、ファイル監視とその依存を省けます。この場合、外部編集の反映にはTUIの再起動が必要です。
 
 ## 使い方
 
-### TUIモード
-
 ```bash
-tui-todo
+tui-todo                  # TUIを開く
+tui-todo add "ドキュメントを書く" # タスクを追加
+tui-todo list             # 一覧
+tui-todo done 1           # 1番を完了にする
+tui-todo delete 1         # 1番を削除
+tui-todo clear            # 全削除（確認あり）
+tui-todo init             # このディレクトリでローカル保存を使う
+tui-todo path             # 保存先を表示
 ```
+
+## キー操作
 
 | キー | 動作 |
-|------|------|
-| `j` / `↓` | 下に移動 |
-| `k` / `↑` | 上に移動 |
-| `a` | タスク追加 |
-| `e` | タスク編集 |
-| `J` / `K` | タスクを下 / 上へ並べ替え |
+| --- | --- |
+| `j/k` または矢印 | 選択 |
+| `a` / `e` | 追加 / 編集 |
+| `Enter` | 完了・未完了の切り替え |
+| `!` | 重要マークの切り替え |
+| `J/K` | 並べ替え |
 | `d` | 削除 |
-| `!` | 重要タスク切替（未完了は赤、完了済みは暗い赤） |
-| `v` | 詳細表示 |
-| `Enter` | 完了/未完了切替 |
+| `v` | 全文表示 |
 | `q` / `Ctrl+C` | 終了 |
 
-追加・編集中は `Enter` で保存し、`Esc` でキャンセルします。削除は即時に保存され、元に戻す機能はありません。
+編集中は `Enter` で保存、`Esc` でキャンセルします。マウスでの選択・ドラッグによる並べ替えにも対応しています。変更は即時保存され、削除を元に戻す機能はありません。
 
-表示ルール: 完了タスクは `!` の有無に関係なく常に暗色で表示され、選択中でも行の文字色は上書きされません。
+## 保存先
 
-### CLIモード
+通常は `~/.tui-todo/todos.md` に保存します。`tui-todo init` を実行すると、代わりに `./.tui-todo/todos.md` を使います。確認するのはカレントディレクトリだけで、親は探索しません。タスク番号は一覧の位置で、削除や並べ替えによって変わります。
 
-```bash
-tui-todo add "タスク名"    # 追加
-tui-todo list              # 一覧
-tui-todo done 1            # 完了（番号指定）
-tui-todo delete 1          # 削除（番号指定）
-tui-todo clear             # 全削除（確認あり）
-tui-todo clear -f          # 全削除（確認なし）
-tui-todo init              # ローカル初期化
-tui-todo path              # 保存場所表示
-```
+Markdownのチェックボックスと、重要マーク `[!]` を使う専用ファイルです。タスク以外の文章は保存時に失われます。tui-todo同士の書き込みは調整されますが、保存中に外部エディタで同時編集することは避けてください。
 
-## 保存場所
+## MCP
 
-- **ローカル優先**: `./.tui-todo/todos.md`（`init`で作成）
-- **グローバル**: `~/.tui-todo/todos.md`（フォールバック）
-
-```bash
-# プロジェクトごとに管理する場合
-cd ~/my-project
-tui-todo init
-```
-
-保存先は起動したカレントディレクトリで決まり、親ディレクトリは探索しません。`path` で確認できます。タスク番号は現在の一覧の1始まりの位置で、削除や並べ替えで変わります。
-
-ファイルは `- [ ] タスク` / `- [x] 完了タスク` の形式です。専用のタスクファイルとして使用してください。通常のMarkdown文書の見出しや段落は保存時に保持されません。
-
-tui-todo同士の書き込みはファイルロックで調整します。外部エディタはこのロックに従うとは限らないため、保存中の同時編集は避けてください。
-
-## AI連携（MCP）
-
-### Claude Code
-
-プロジェクトルートに `.mcp.json` を作成:
+`tui-todo mcp` をstdioサーバーとして起動します。JSON形式の設定を使うクライアントでは、次のサーバー設定を追加します。
 
 ```json
 {
@@ -98,72 +67,21 @@ tui-todo同士の書き込みはファイルロックで調整します。外部
 }
 ```
 
-### Codex
-
-CLIで追加:
-
-```bash
-codex mcp add tui-todo -- tui-todo mcp
-```
-
-または `~/.codex/config.toml` に追記:
-
-```toml
-[mcp_servers.tui-todo]
-command = "tui-todo"
-args = ["mcp"]
-```
-
-### MCPツール
-
-| ツール | 説明 |
-|--------|------|
-| `tui_todo_add` | タスク追加 |
-| `tui_todo_list` | 一覧表示（`status`: `all`/`pending`/`completed`） |
-| `tui_todo_toggle` | 完了/未完了切替 |
-| `tui_todo_delete` | 削除 |
-| `tui_todo_toggle_multiple` | 複数タスクの完了/未完了切替 |
-| `tui_todo_delete_multiple` | 複数タスクを一括削除（原子的） |
-| `tui_todo_clear` | 全削除 |
-| `tui_todo_init` | ローカル初期化 |
-| `tui_todo_edit` | テキスト編集 |
-| `tui_todo_toggle_important` | 重要フラグ切替 |
-| `tui_todo_apply_priority_order` | AI指定の優先順を適用（完了は末尾維持） |
-
-### 使用例
-
-```
-「バグ修正をタスクに追加して」→ tui_todo_add
-「タスク一覧を見せて」→ tui_todo_list
-「未完了だけ見せて」→ tui_todo_list({"status":"pending"})
-「1番の完了・未完了を切り替えて」→ tui_todo_toggle
-「3番・11番・12番をまとめて切り替えて」→ tui_todo_toggle_multiple
-「17番・18番・19番をまとめて削除して」→ tui_todo_delete_multiple
-「全部消して」→ tui_todo_clear
-「2番を重要にして」→ tui_todo_toggle_important
-「優先順を [3,1,2] にして」→ tui_todo_apply_priority_order
-```
+追加・一覧・編集・完了切り替え・削除・並べ替えのツールをクライアントが取得します。ローカル保存を使う場合は、プロジェクトのディレクトリでサーバーを起動してください。
 
 ## 開発
 
-GitHub ActionsのCIは手動実行です。既定ブランチへプッシュする前に、ローカルの検証コマンドを実行してください。
+小さなコアを維持し、不具合修正・データ保護・互換性の改善を優先します。
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
-cargo test --locked --no-default-features  # watch feature 無効ビルド
+cargo test --locked --no-default-features
 ```
 
-`watch` feature（`notify` によるファイル変更監視）はデフォルト有効です。`--no-default-features` で無効ビルドが可能です。
-
-## リリース
-
-- [Release Guide](docs/RELEASE_GUIDE.md)
-- [Changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md)
-- [Minimal Policy](MINIMAL_POLICY_ja.md)
+プッシュ前にローカルで検証します。GitHub ActionsのCIは手動実行です。保守の詳細は[設計](docs/architecture.md)と[リリース手順](docs/releasing.md)にまとめています。
 
 ## ライセンス
 

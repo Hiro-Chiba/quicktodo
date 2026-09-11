@@ -9,8 +9,8 @@
 | `main.rs`, `cli.rs` | Command parsing, dispatch, and CLI output |
 | `tui.rs`, `ui.rs` | Terminal lifecycle, input events, and rendering |
 | `app.rs` | TUI state, selection, editing, and save conflicts |
-| `todo.rs` | Task data and validation |
-| `service.rs` | Shared CLI and MCP task operations |
+| `todo.rs` | Task data and limits |
+| `service.rs` | Input validation and shared CLI and MCP task operations |
 | `storage.rs` | Path selection, Markdown parsing, and file persistence |
 | `watcher.rs` | Optional filesystem events for external edits |
 | `mcp/mod.rs`, `mcp/tools.rs` | JSON-RPC transport and tool dispatch |
@@ -21,14 +21,14 @@ The current directory's `.tui-todo` directory takes priority over the home direc
 
 Tasks use Markdown checkboxes. An optional `[!]` marker records importance. Literal task text beginning with that marker or a backslash is escaped when saved. This is a dedicated task format, not a general Markdown editor. Saving rewrites the task list and does not preserve arbitrary surrounding prose. Task numbers are one-based list positions rather than permanent identifiers.
 
-The TUI retains its own editable state and checks for external changes before saving. CLI and MCP operations reload tasks before modifying them. Storage owns validation of the file and replacement of its contents. File locks coordinate writes between tui-todo processes. These locks are advisory, so external editors do not necessarily respect them; avoid editing the file while another process is saving. Changes to conflict handling must cover simultaneous processes and deletion as well as ordinary external edits.
+The TUI retains its own editable state and checks for external changes before saving. CLI and MCP operations reload tasks before modifying them. Storage owns validation of the file and replacement of its contents. File locks coordinate writes between tui-todo processes. These locks are advisory, so external editors do not necessarily respect them; avoid editing the file while another process is saving. Conflict detection uses modification times, so edits preserving the timestamp cannot be detected. Tests cover simultaneous processes, deletion, and external edits.
 
 ## Performance and scope
 
 Keep startup synchronous and avoid work unrelated to the selected command. The TUI should redraw only when state changes. The default `watch` feature enables external-change notifications; builds without default features omit the watcher and its dependencies.
 
-Prefer bounded input, predictable linear task operations, and the existing crates over new infrastructure. Measure representative workloads before making speed or memory claims. The [minimal policy](../MINIMAL_POLICY.md) defines which changes belong in this project.
+Prefer bounded input, predictable linear task operations, and the existing crates over new infrastructure. Measure representative workloads before making speed or memory claims. The core is intentionally feature-complete. Prefer fixes and compatibility improvements over new commands or configuration.
 
 ## Verification
 
-Run formatting, Clippy, and tests using the commands in [CONTRIBUTING.md](../CONTRIBUTING.md). Test default features and `--no-default-features`. Integration tests run the real binary with isolated storage. CI also checks Linux, macOS, Windows, the declared minimum Rust version, and documentation.
+Run formatting, Clippy, and tests using the commands in [README.md](../README.md#development). Test default features and `--no-default-features`. Integration tests run the real binary with isolated storage. The manual CI workflow also checks Linux, macOS, Windows, the declared minimum Rust version, and documentation.
