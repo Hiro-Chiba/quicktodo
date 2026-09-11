@@ -205,6 +205,11 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Enter => app.confirm_adding(),
             KeyCode::Esc => app.cancel_adding(),
             KeyCode::Backspace => app.input_backspace(),
+            KeyCode::Delete => app.input_delete(),
+            KeyCode::Left => app.input_left(),
+            KeyCode::Right => app.input_right(),
+            KeyCode::Home => app.input_home(),
+            KeyCode::End => app.input_end(),
             KeyCode::Char(c) => app.input_char(c),
             _ => {}
         },
@@ -212,6 +217,11 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
             KeyCode::Enter => app.confirm_editing(),
             KeyCode::Esc => app.cancel_editing(),
             KeyCode::Backspace => app.input_backspace(),
+            KeyCode::Delete => app.input_delete(),
+            KeyCode::Left => app.input_left(),
+            KeyCode::Right => app.input_right(),
+            KeyCode::Home => app.input_home(),
+            KeyCode::End => app.input_end(),
             KeyCode::Char(c) => app.input_char(c),
             _ => {}
         },
@@ -308,6 +318,7 @@ mod tests {
             list_state,
             input_mode: mode,
             input_buffer: String::new(),
+            input_cursor: 0,
             should_quit: false,
             last_modified: None,
             conflict_detected: false,
@@ -434,9 +445,33 @@ mod tests {
     }
 
     #[test]
+    fn both_input_modes_support_cursor_editing_keys() {
+        for mode in [InputMode::Adding, InputMode::Editing] {
+            let mut app = make_app(vec![], mode);
+            for code in [
+                KeyCode::Char('日'),
+                KeyCode::Char('本'),
+                KeyCode::Char('語'),
+                KeyCode::Home,
+                KeyCode::Right,
+                KeyCode::Delete,
+                KeyCode::Char('英'),
+                KeyCode::End,
+                KeyCode::Left,
+                KeyCode::Backspace,
+            ] {
+                handle_key(&mut app, &KeyEvent::new(code, KeyModifiers::NONE));
+            }
+            assert_eq!(app.input_buffer, "日語");
+            assert_eq!(app.input_cursor, 3);
+        }
+    }
+
+    #[test]
     fn editing_mode_char_updates_input_buffer() {
         let mut app = make_app(vec![Todo::test("task")], InputMode::Editing);
         app.input_buffer = "tas".to_string();
+        app.input_end();
         let key = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE);
         handle_key(&mut app, &key);
         assert_eq!(app.input_buffer, "task");
@@ -446,6 +481,7 @@ mod tests {
     fn editing_mode_backspace_removes_last_char() {
         let mut app = make_app(vec![Todo::test("task")], InputMode::Editing);
         app.input_buffer = "task".to_string();
+        app.input_end();
         let key = KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE);
         handle_key(&mut app, &key);
         assert_eq!(app.input_buffer, "tas");

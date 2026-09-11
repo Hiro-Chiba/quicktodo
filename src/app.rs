@@ -25,6 +25,8 @@ pub struct App {
     pub list_state: ListState,
     pub input_mode: InputMode,
     pub input_buffer: String,
+    /// UTF-8 byte offset at a character boundary.
+    pub input_cursor: usize,
     pub should_quit: bool,
     pub last_modified: Option<SystemTime>,
     pub conflict_detected: bool,
@@ -52,6 +54,7 @@ impl App {
             list_state,
             input_mode: InputMode::Normal,
             input_buffer: String::new(),
+            input_cursor: 0,
             should_quit: false,
             last_modified: mtime,
             conflict_detected: false,
@@ -120,6 +123,7 @@ impl App {
     pub fn start_adding(&mut self) {
         self.input_mode = InputMode::Adding;
         self.input_buffer.clear();
+        self.input_cursor = 0;
         self.needs_redraw = true;
     }
 
@@ -127,6 +131,7 @@ impl App {
     pub fn cancel_adding(&mut self) {
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
+        self.input_cursor = 0;
         self.needs_redraw = true;
     }
 
@@ -151,6 +156,7 @@ impl App {
         }
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
+        self.input_cursor = 0;
         self.needs_redraw = true;
     }
 
@@ -163,22 +169,60 @@ impl App {
         if self.input_buffer.len() < crate::todo::MAX_TEXT_LENGTH
             || self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH
         {
-            self.input_buffer.push(c);
+            self.input_buffer.insert(self.input_cursor, c);
+            self.input_cursor += c.len_utf8();
             self.needs_redraw = true;
         }
     }
 
-    /// 入力バッファの末尾1文字を削除する
+    /// カーソル直前の1文字を削除する
     pub fn input_backspace(&mut self) {
-        if self.input_buffer.pop().is_some() {
+        if self.input_cursor > 0 {
+            let end = self.input_cursor;
+            self.input_left();
+            self.input_buffer.drain(self.input_cursor..end);
+        }
+    }
+
+    pub fn input_delete(&mut self) {
+        if self.input_cursor < self.input_buffer.len() {
+            self.input_buffer.remove(self.input_cursor);
             self.needs_redraw = true;
         }
+    }
+
+    pub fn input_left(&mut self) {
+        if let Some((offset, _)) = self.input_buffer[..self.input_cursor]
+            .char_indices()
+            .next_back()
+        {
+            self.input_cursor = offset;
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn input_right(&mut self) {
+        if let Some(ch) = self.input_buffer[self.input_cursor..].chars().next() {
+            self.input_cursor += ch.len_utf8();
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn input_home(&mut self) {
+        self.needs_redraw |= self.input_cursor != 0;
+        self.input_cursor = 0;
+    }
+
+    pub fn input_end(&mut self) {
+        self.needs_redraw |= self.input_cursor != self.input_buffer.len();
+        self.input_cursor = self.input_buffer.len();
     }
 
     /// タスク編集モードに入り、選択中タスクのテキストを入力バッファにコピーする
     pub fn start_editing(&mut self) {
         if !self.todos.is_empty() {
             self.input_buffer = self.todos[self.selected].text.clone();
+            self.input_cursor = self.input_buffer.len();
             self.input_mode = InputMode::Editing;
             self.needs_redraw = true;
         }
@@ -199,6 +243,7 @@ impl App {
         }
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
+        self.input_cursor = 0;
         self.needs_redraw = true;
     }
 
@@ -206,6 +251,7 @@ impl App {
     pub fn cancel_editing(&mut self) {
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
+        self.input_cursor = 0;
         self.needs_redraw = true;
     }
 
@@ -410,6 +456,7 @@ mod tests {
             list_state,
             input_mode: InputMode::Normal,
             input_buffer: String::new(),
+            input_cursor: 0,
             should_quit: false,
             last_modified: None,
             conflict_detected: false,
@@ -451,6 +498,77 @@ mod tests {
         app.cancel_adding();
         assert_eq!(app.input_mode, InputMode::Normal);
         assert_eq!(app.input_buffer, "");
+    }
+
+    #[test]
+    fn japanese_text_can_be_edited_in_the_middle() {
+        let mut app = make_app_with(vec![Todo::test("日本語")], 0);
+        app.start_editing();
+        assert_eq!(app.input_cursor, 9);
+        app.input_left();
+        app.input_backspace();
+        app.input_char('英');
+        assert_eq!(app.input_buffer, "日英語");
+        assert_eq!(app.input_cursor, 6);
+        app.input_delete();
+        assert_eq!(app.input_buffer, "日英");
+        app.confirm_editing();
+        assert_eq!(app.todos[0].text, "日英");
+        assert_eq!(app.input_cursor, 0);
+    }
+
+    #[test]
+    fn cursor_navigation_and_deletion_stop_at_boundaries() {
+        let mut app = make_app_with(vec![Todo::test("a日𠮷")], 0);
+        app.start_editing();
+        app.input_home();
+        app.needs_redraw = false;
+        app.input_home();
+        app.input_left();
+        app.input_backspace();
+        assert!(!app.needs_redraw);
+        for expected in [1, 4, 8, 8] {
+            app.input_right();
+            assert_eq!(app.input_cursor, expected);
+        }
+        app.needs_redraw = false;
+        app.input_delete();
+        app.input_end();
+        assert!(!app.needs_redraw);
+        for expected in [4, 1, 0, 0] {
+            app.input_left();
+            assert_eq!(app.input_cursor, expected);
+        }
+        app.input_char('先');
+        assert_eq!(app.input_buffer, "先a日𠮷");
+        app.cancel_editing();
+        assert_eq!(app.input_cursor, 0);
+    }
+
+    #[test]
+    fn middle_insertion_preserves_limit_and_control_filtering() {
+        let mut app = make_app_with(
+            vec![Todo::test(&"日".repeat(crate::todo::MAX_TEXT_LENGTH))],
+            0,
+        );
+        app.start_editing();
+        app.input_home();
+        app.input_char('本');
+        assert_eq!(app.input_cursor, 0);
+        assert_eq!(
+            app.input_buffer.chars().count(),
+            crate::todo::MAX_TEXT_LENGTH
+        );
+        app.input_delete();
+        for ch in "本\n\t".chars() {
+            app.input_char(ch);
+        }
+        assert!(app.input_buffer.starts_with("本日"));
+        assert_eq!(app.input_cursor, 3);
+        assert_eq!(
+            app.input_buffer.chars().count(),
+            crate::todo::MAX_TEXT_LENGTH
+        );
     }
 
     #[test]

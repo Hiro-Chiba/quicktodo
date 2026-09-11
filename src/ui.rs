@@ -135,7 +135,11 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
         InputMode::Adding | InputMode::Editing => Style::default().fg(Color::Yellow),
     };
 
-    let visible = input_tail(text, area.width.saturating_sub(3) as usize);
+    let (visible, cursor_width) = input_view(
+        text,
+        app.input_cursor,
+        area.width.saturating_sub(3) as usize,
+    );
     let input = Paragraph::new(visible)
         .style(style)
         .block(Block::default().borders(Borders::ALL).title(title));
@@ -148,17 +152,17 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
     {
         let left = area.x.saturating_add(1);
         let right = area.x.saturating_add(area.width.saturating_sub(2));
-        let desired = left.saturating_add(visible.width() as u16);
+        let desired = left.saturating_add(cursor_width as u16);
         let cursor_x = desired.min(right);
         let cursor_y = area.y.saturating_add(1);
         frame.set_cursor_position((cursor_x, cursor_y));
     }
 }
 
-fn input_tail(text: &str, max_width: usize) -> &str {
+fn input_view(text: &str, cursor: usize, max_width: usize) -> (&str, usize) {
     let mut width = 0;
-    let mut start = text.len();
-    for (index, ch) in text.char_indices().rev() {
+    let mut start = cursor;
+    for (index, ch) in text[..cursor].char_indices().rev() {
         let next = ch.width().unwrap_or(0);
         if width + next > max_width {
             break;
@@ -166,7 +170,7 @@ fn input_tail(text: &str, max_width: usize) -> &str {
         width += next;
         start = index;
     }
-    &text[start..]
+    (&text[start..], text[start..cursor].width())
 }
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
@@ -899,10 +903,56 @@ mod tests {
     }
     #[test]
     fn long_input_keeps_unicode_tail_visible() {
-        assert_eq!(input_tail("abc日本語", 5), "本語");
-        assert_eq!(input_tail("abcdef", 3), "def");
-        assert_eq!(input_tail("日本語", 0), "");
+        assert_eq!(input_view("abc日本語", 12, 5), ("本語", 4));
+        assert_eq!(input_view("abcdef", 6, 3), ("def", 3));
+        assert_eq!(input_view("日本語", 9, 0), ("", 0));
     }
+    #[test]
+    fn input_view_keeps_text_after_cursor_and_handles_home() {
+        assert_eq!(input_view("abc日本語", 6, 5), ("abc日本語", 5));
+        assert_eq!(input_view("abc日本語", 9, 5), ("c日本語", 5));
+        assert_eq!(input_view("abc日本語", 0, 5), ("abc日本語", 0));
+    }
+
+    #[test]
+    fn long_japanese_input_scrolls_with_cursor_in_terminal() {
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        app.start_adding();
+        for ch in "あいうえおかきくけこ".chars() {
+            app.input_char(ch);
+        }
+        let backend = ratatui::backend::TestBackend::new(11, 3);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| draw_input(frame, &app, Rect::new(0, 0, 11, 3)))
+            .unwrap();
+        assert_eq!(
+            terminal.get_cursor_position().unwrap(),
+            ratatui::layout::Position::new(9, 1)
+        );
+        assert_eq!(terminal.backend().buffer()[(1, 1)].symbol(), "き");
+        app.input_home();
+        terminal
+            .draw(|frame| draw_input(frame, &app, Rect::new(0, 0, 11, 3)))
+            .unwrap();
+        assert_eq!(
+            terminal.get_cursor_position().unwrap(),
+            ratatui::layout::Position::new(1, 1)
+        );
+        assert_eq!(terminal.backend().buffer()[(1, 1)].symbol(), "あ");
+        app.input_right();
+        app.input_right();
+        terminal
+            .draw(|frame| draw_input(frame, &app, Rect::new(0, 0, 11, 3)))
+            .unwrap();
+        assert_eq!(
+            terminal.get_cursor_position().unwrap(),
+            ratatui::layout::Position::new(5, 1)
+        );
+        assert_eq!(terminal.backend().buffer()[(5, 1)].symbol(), "う");
+    }
+
     #[test]
     fn detail_wraps_at_popup_width_on_wide_terminals() {
         crate::app::isolate_test_storage();
