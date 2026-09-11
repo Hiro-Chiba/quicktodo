@@ -32,6 +32,7 @@ pub struct App {
     pub last_modified: Option<SystemTime>,
     pub conflict_detected: bool,
     pub show_detail: bool,
+    pub detail_scroll: u16,
     pub show_help: bool,
     pub help_scroll: u16,
     pub save_error: Option<String>,
@@ -65,6 +66,7 @@ impl App {
             last_modified: mtime,
             conflict_detected: false,
             show_detail: false,
+            detail_scroll: 0,
             show_help: false,
             help_scroll: 0,
             save_error: load_error,
@@ -350,6 +352,7 @@ impl App {
         if !self.todos.is_empty() {
             self.drag = None;
             self.show_detail = !self.show_detail;
+            self.detail_scroll = 0;
             self.needs_redraw = true;
         }
     }
@@ -583,6 +586,7 @@ mod tests {
             last_modified: None,
             conflict_detected: false,
             show_detail: false,
+            detail_scroll: 0,
             show_help: false,
             help_scroll: 0,
             save_error: None,

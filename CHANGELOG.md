@@ -39,6 +39,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Allow scrolling long task details to the end, including Japanese text and resized terminals.
+
 - Concurrent writes and changes during deletion confirmation no longer silently overwrite tasks.
 - Repeated CLI `done` keeps tasks completed; `list` shows importance and `--version` works.
 - MCP initialization switches storage correctly, and requests are bounded and validated while reading.

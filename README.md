@@ -47,6 +47,8 @@ tui-todo path             # Show the storage path
 | `?` | Show all controls |
 | `q` / `Ctrl+C` | Quit |
 
+In full-text view (`v`), use up/down or `j/k` to scroll, `Home`/`End` to jump, and `v`, `Esc`, or `q` to close.
+
 The list fills the screen until you add or edit. Press `?` for all controls, scroll with up/down, and close with `?`, `Esc`, or `q`.
 
 While editing, left/right and `Home`/`End` move the cursor, `Backspace`/`Delete` remove text, `Enter` saves, and `Esc` cancels. Long input scrolls with the cursor. Mouse selection and drag reordering are supported. Changes save immediately, with the result shown in the footer. `u` restores the latest deletion until another change or a successful reload.

@@ -501,7 +501,7 @@ fn draw_conflict_dialog(frame: &mut Frame) {
     frame.render_widget(dialog, dialog_area);
 }
 
-fn draw_detail_popup(frame: &mut Frame, app: &App) {
+fn draw_detail_popup(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     if area.width < DETAIL_POPUP_MIN_WIDTH || area.height < DETAIL_POPUP_MIN_HEIGHT {
         return;
@@ -547,29 +547,34 @@ fn draw_detail_popup(frame: &mut Frame, app: &App) {
         remaining = &remaining[line_text.len()..];
     }
 
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        "  Press v or Esc to close",
-        Style::default().fg(Color::Gray),
-    )));
-
     let dialog_height = (lines.len() as u16)
         .saturating_add(2)
         .min(area.height.saturating_sub(2));
     let dialog_width = max_dialog_width.min(DETAIL_POPUP_MAX_WIDTH);
 
-    let x = (area.width.saturating_sub(dialog_width)) / 2;
-    let y = (area.height.saturating_sub(dialog_height)) / 2;
+    app.detail_scroll = app.detail_scroll.min(
+        lines
+            .len()
+            .saturating_sub(dialog_height.saturating_sub(2) as usize) as u16,
+    );
+    let x = area.x + (area.width.saturating_sub(dialog_width)) / 2;
+    let y = area.y + (area.height.saturating_sub(dialog_height)) / 2;
 
     let dialog_area = Rect::new(x, y, dialog_width, dialog_height);
 
     frame.render_widget(Clear, dialog_area);
 
-    let dialog = Paragraph::new(lines).block(
+    let controls = if dialog_width >= 44 {
+        " j/k Scroll | Home/End | v/Esc Close "
+    } else {
+        " j/k Scroll | v Close "
+    };
+    let dialog = Paragraph::new(lines).scroll((app.detail_scroll, 0)).block(
         Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Cyan))
-            .title(" Task Detail "),
+            .title(" Task Detail ")
+            .title_bottom(controls),
     );
 
     frame.render_widget(dialog, dialog_area);
@@ -1021,6 +1026,54 @@ mod tests {
             .flat_map(|y| (30..90).map(move |x| buffer[(x, y)].symbol()))
             .collect();
         assert!(popup_rows.contains("visible-tail"));
+    }
+
+    #[test]
+    fn detail_scroll_reaches_japanese_tail_and_clamps_after_resize() {
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        app.todos = vec![Todo::test(&format!("{}終", "日".repeat(999)))];
+        app.show_detail = true;
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(24, 8)).unwrap();
+        terminal
+            .draw(|frame| draw_detail_popup(frame, &mut app))
+            .unwrap();
+        assert!(!terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .any(|cell| cell.symbol() == "終"));
+        app.detail_scroll = u16::MAX;
+        terminal
+            .draw(|frame| draw_detail_popup(frame, &mut app))
+            .unwrap();
+        assert!(terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .any(|cell| cell.symbol() == "終"));
+        let narrow_scroll = app.detail_scroll;
+        assert!(narrow_scroll > 0 && narrow_scroll < u16::MAX);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal
+            .draw(|frame| draw_detail_popup(frame, &mut app))
+            .unwrap();
+        assert!(app.detail_scroll > 0 && app.detail_scroll < narrow_scroll);
+        assert!(terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .any(|cell| cell.symbol() == "終"));
+        app.todos[0].text = "short".into();
+        terminal
+            .draw(|frame| draw_detail_popup(frame, &mut app))
+            .unwrap();
+        assert_eq!(app.detail_scroll, 0);
     }
 
     #[test]

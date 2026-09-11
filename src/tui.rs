@@ -190,15 +190,21 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         return;
     }
 
-    // 詳細表示中はEsc/v/qで閉じる、それ以外は無視
+    // 詳細表示中はタスク操作を止め、スクロールと終了だけを受け付ける
     if app.show_detail {
         match code {
-            KeyCode::Esc | KeyCode::Char('v') | KeyCode::Char('q') => {
-                app.show_detail = false;
-                app.needs_redraw = true;
+            KeyCode::Esc | KeyCode::Char('v') | KeyCode::Char('q') => app.show_detail = false,
+            KeyCode::Char('j') | KeyCode::Down => {
+                app.detail_scroll = app.detail_scroll.saturating_add(1)
             }
-            _ => {}
+            KeyCode::Char('k') | KeyCode::Up => {
+                app.detail_scroll = app.detail_scroll.saturating_sub(1)
+            }
+            KeyCode::Home => app.detail_scroll = 0,
+            KeyCode::End => app.detail_scroll = u16::MAX,
+            _ => return,
         }
+        app.needs_redraw = true;
         return;
     }
 
@@ -352,6 +358,7 @@ mod tests {
             last_modified: None,
             conflict_detected: false,
             show_detail: false,
+            detail_scroll: 0,
             show_help: false,
             help_scroll: 0,
             save_error: None,
@@ -499,6 +506,60 @@ mod tests {
             handle_key(&mut app, &KeyEvent::new(close, KeyModifiers::NONE));
             assert!(!app.show_help);
             assert!(!app.should_quit);
+        }
+    }
+
+    #[test]
+    fn detail_scroll_keys_preserve_tasks_and_reopening_resets_position() {
+        for close in [KeyCode::Esc, KeyCode::Char('v'), KeyCode::Char('q')] {
+            let mut app = make_app(
+                vec![Todo::test("keep"), Todo::test("next")],
+                InputMode::Normal,
+            );
+            let key = |app: &mut App, code| {
+                handle_key(app, &KeyEvent::new(code, KeyModifiers::NONE));
+            };
+            key(&mut app, KeyCode::Char('v'));
+            assert!(app.show_detail);
+            for (code, expected) in [
+                (KeyCode::Up, 0),
+                (KeyCode::Down, 1),
+                (KeyCode::Char('j'), 2),
+                (KeyCode::Char('k'), 1),
+                (KeyCode::End, u16::MAX),
+                (KeyCode::Down, u16::MAX),
+                (KeyCode::Home, 0),
+            ] {
+                app.needs_redraw = false;
+                key(&mut app, code);
+                assert_eq!(app.detail_scroll, expected);
+                assert!(app.needs_redraw);
+            }
+            for code in [
+                KeyCode::Char('d'),
+                KeyCode::Char('a'),
+                KeyCode::Char('e'),
+                KeyCode::Enter,
+                KeyCode::Char('!'),
+                KeyCode::Char('J'),
+                KeyCode::Tab,
+            ] {
+                key(&mut app, code);
+            }
+            assert_eq!(app.todos.len(), 2);
+            assert_eq!(app.todos[0].text, "keep");
+            assert!(!app.todos[0].completed);
+            assert!(!app.todos[0].important);
+            assert!(!app.pending_only);
+            assert_eq!(app.selected, 0);
+            assert_eq!(app.input_mode, InputMode::Normal);
+            key(&mut app, KeyCode::End);
+            key(&mut app, close);
+            assert!(!app.show_detail);
+            assert!(!app.should_quit);
+            key(&mut app, KeyCode::Char('v'));
+            assert!(app.show_detail);
+            assert_eq!(app.detail_scroll, 0);
         }
     }
 
