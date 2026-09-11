@@ -56,9 +56,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: rustsec/audit-check@v2
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          tool: cargo-audit@0.22.2
+          fallback: none
+      - name: Check dependencies for known vulnerabilities
+        run: cargo audit
 
   compatibility:
     name: Compatibility (${{ matrix.name }})
