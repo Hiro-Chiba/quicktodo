@@ -35,4 +35,4 @@ On macOS arm64 with Rust 1.98, the 2026-09-12 JST measurements reduced the defau
 
 ## Verification
 
-Run formatting, Clippy, and tests using the commands in [README.md](../README.md#development). Test default features and `--no-default-features`. Integration tests run the real binary with isolated storage. The manual CI workflow also checks Linux, macOS, Windows, the declared minimum Rust version, and documentation.
+Run formatting, Clippy, and tests using the commands in [README.md](../README.md#development). Test default features and `--no-default-features`. Integration tests run the real binary with isolated storage. The manual CI workflow checks workflows and shell scripts, formatting, types and lints, tests, documentation, and dependency advisories. Enable its `compatibility` option to test macOS, Windows, and the declared minimum Rust version. Release builds belong to the release workflow.

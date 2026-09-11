@@ -79,14 +79,18 @@ Markdownのチェックボックスと、重要マーク `[!]` を使う専用�
 小さなコアを維持し、不具合修正・データ保護・互換性の改善を優先します。
 
 ```bash
+actionlint
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
 cargo test --locked --no-default-features
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
+cargo audit
 ```
 
-開発・リリースには `rust-toolchain.toml` のRust 1.98.1を使います。最小対応バージョンはRust 1.90です。プッシュ前にローカルで検証します。GitHub ActionsのCIは手動実行です。保守の詳細は[設計](docs/architecture.md)と[リリース手順](docs/releasing.md)にまとめています。
+開発・リリースには `rust-toolchain.toml` のRust 1.98.1を使います。最小対応バージョンはRust 1.90です。プッシュ前にローカルで検証します。GitHub ActionsのCIは手動実行です。通常はワークフローとシェルの構文、整形、型と静的解析、テスト、ドキュメント、依存関係の脆弱性を確認します。実行時に `compatibility` を有効にすると、macOS・Windows・Rust 1.90もテストします。上記のローカル検証には `actionlint`・`shellcheck`・`cargo-audit` も必要です。保守の詳細は[設計](docs/architecture.md)と[リリース手順](docs/releasing.md)にまとめています。
 
 ## ライセンス
 

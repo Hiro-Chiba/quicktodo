@@ -79,14 +79,18 @@ The client discovers tools for adding, listing, editing, completing, deleting, a
 Keep the core small. Contributions should focus on fixes, data safety, and compatibility.
 
 ```bash
+actionlint
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
 cargo test --locked --no-default-features
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
+cargo audit
 ```
 
-Development and release builds use Rust 1.98.1 from `rust-toolchain.toml`. Rust 1.90 remains the minimum supported version. Run checks locally before pushing. GitHub Actions CI is manual. See [architecture](docs/architecture.md) and [releasing](docs/releasing.md) for maintenance details.
+Development and release builds use Rust 1.98.1 from `rust-toolchain.toml`. Rust 1.90 remains the minimum supported version. Run checks locally before pushing. GitHub Actions CI is manual. The default run checks workflows and shell scripts, formatting, types and lints, tests, documentation, and dependency advisories. Enable `compatibility` when running it to also test macOS, Windows, and Rust 1.90. Install `actionlint` with `shellcheck` and `cargo-audit` for the local checks above. See [architecture](docs/architecture.md) and [releasing](docs/releasing.md) for maintenance details.
 
 ## License
 

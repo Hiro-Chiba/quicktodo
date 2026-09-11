@@ -22,6 +22,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Consolidate manual CI into essential checks, lint workflow shell scripts, and make cross-platform and minimum-Rust tests optional.
+
 - Keep the task list expanded during normal use, showing input only when adding or editing.
 - Replace the dense footer with brief contextual controls.
 - Pin development and release builds to Rust 1.98.1, retaining Rust 1.90 compatibility.

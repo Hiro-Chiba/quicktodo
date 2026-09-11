@@ -13,7 +13,7 @@ cargo package --locked
 cargo publish --locked --dry-run
 ```
 
-Before a release, run the manual CI workflow to check Linux, macOS, Windows, and the minimum Rust version. Ordinary pushes do not run CI.
+Before a release, run the manual CI workflow with `compatibility` enabled to check Linux, macOS, Windows, and the minimum Rust version. Ordinary pushes do not run CI.
 
 ## Release binaries
 
