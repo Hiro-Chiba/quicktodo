@@ -35,16 +35,6 @@ pub struct App {
     pub list_area: Rect,
 }
 
-fn has_external_conflict(
-    last_modified: Option<SystemTime>,
-    current_modified: Option<SystemTime>,
-) -> bool {
-    match (last_modified, current_modified) {
-        (Some(last), Some(current)) => current > last,
-        _ => false,
-    }
-}
-
 impl App {
     /// ストレージからタスクを読み込んでアプリケーション状態を初期化する
     pub fn new() -> Self {
@@ -142,7 +132,17 @@ impl App {
 
     /// 入力バッファの内容でタスクを追加し、通常モードに戻る
     pub fn confirm_adding(&mut self) {
+        if self.todos.len() >= crate::todo::MAX_TODOS {
+            self.save_error = Some("Task limit reached".into());
+            self.needs_redraw = true;
+            return;
+        }
         if !self.input_buffer.trim().is_empty() {
+            if let Err(error) = crate::service::validate_text(self.input_buffer.trim()) {
+                self.save_error = Some(error.to_string());
+                self.needs_redraw = true;
+                return;
+            }
             let text = self.input_buffer.trim().to_string();
             self.todos.push(Todo::new(text));
             self.selected = self.todos.len() - 1;
@@ -156,6 +156,9 @@ impl App {
 
     /// 入力バッファに文字を追加する（最大文字数制限あり）
     pub fn input_char(&mut self, c: char) {
+        if c.is_control() {
+            return;
+        }
         // Fast path: バイト長 < MAX なら文字数も必ず MAX 未満（1文字 ≥ 1バイト）
         if self.input_buffer.len() < crate::todo::MAX_TEXT_LENGTH
             || self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH
@@ -167,8 +170,9 @@ impl App {
 
     /// 入力バッファの末尾1文字を削除する
     pub fn input_backspace(&mut self) {
-        self.input_buffer.pop();
-        self.needs_redraw = true;
+        if self.input_buffer.pop().is_some() {
+            self.needs_redraw = true;
+        }
     }
 
     /// タスク編集モードに入り、選択中タスクのテキストを入力バッファにコピーする
@@ -183,6 +187,11 @@ impl App {
     /// 入力バッファの内容でタスクテキストを更新し、通常モードに戻る
     pub fn confirm_editing(&mut self) {
         if !self.input_buffer.trim().is_empty() {
+            if let Err(error) = crate::service::validate_text(self.input_buffer.trim()) {
+                self.save_error = Some(error.to_string());
+                self.needs_redraw = true;
+                return;
+            }
             if let Some(todo) = self.todos.get_mut(self.selected) {
                 todo.text = self.input_buffer.trim().to_string();
                 self.save();
@@ -268,47 +277,71 @@ impl App {
 
     /// ストレージからタスクを再読み込みして表示を更新する
     pub fn reload(&mut self) {
-        if let Ok((todos, mtime)) = storage::load_todos() {
-            let old_len = self.todos.len();
-            self.todos = todos;
-            self.last_modified = mtime;
+        match storage::load_todos() {
+            Ok((todos, mtime)) => {
+                self.save_error = None;
+                self.conflict_detected = false;
+                self.drag = None;
+                let old_len = self.todos.len();
+                self.todos = todos;
+                self.last_modified = mtime;
 
-            if self.selected >= self.todos.len() && !self.todos.is_empty() {
-                self.selected = self.todos.len() - 1;
-            } else if self.todos.is_empty() {
-                self.selected = 0;
-            }
+                if self.selected >= self.todos.len() && !self.todos.is_empty() {
+                    self.selected = self.todos.len() - 1;
+                } else if self.todos.is_empty() {
+                    self.selected = 0;
+                }
 
-            if self.todos.len() > old_len {
-                self.selected = self.todos.len() - 1;
-            }
+                if self.todos.len() > old_len {
+                    self.selected = self.todos.len() - 1;
+                }
 
-            if self.todos.is_empty() {
-                self.list_state.select(None);
-            } else {
-                self.list_state.select(Some(self.selected));
+                if self.todos.is_empty() {
+                    self.list_state.select(None);
+                } else {
+                    self.list_state.select(Some(self.selected));
+                }
+                self.needs_redraw = true;
             }
-            self.needs_redraw = true;
+            Err(error) => {
+                self.save_error = Some(format!("Load failed: {}", error));
+                self.needs_redraw = true;
+            }
         }
     }
 
-    fn save(&mut self) {
-        // 競合チェック: ファイルが外部から変更されているか確認
-        let current = storage::get_modified_time().ok().flatten();
-        if has_external_conflict(self.last_modified, current) {
-            // 競合検出: 保存せずにフラグを立てる
-            self.conflict_detected = true;
-            self.needs_redraw = true;
-            return;
+    #[cfg(feature = "watch")]
+    pub fn reload_if_safe(&mut self) -> bool {
+        if self.input_mode != InputMode::Normal
+            || self.conflict_detected
+            || self.save_error.is_some()
+            || self.drag.is_some()
+        {
+            return false;
         }
+        match storage::get_modified_time() {
+            Ok(current) if current != self.last_modified => self.reload(),
+            Err(error) => {
+                self.save_error = Some(format!("Reload failed: {}", error));
+                self.needs_redraw = true;
+            }
+            _ => {}
+        }
+        true
+    }
 
-        match storage::save_todos(&self.todos) {
+    fn save(&mut self) {
+        match storage::save_todos_if_unchanged(&self.todos, &self.last_modified) {
             Ok(mtime) => {
                 self.last_modified = mtime;
                 self.save_error = None;
             }
-            Err(e) => {
-                self.save_error = Some(format!("Save failed: {}", e));
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                self.conflict_detected = true;
+                self.needs_redraw = true;
+            }
+            Err(error) => {
+                self.save_error = Some(format!("Save failed: {}", error));
                 self.needs_redraw = true;
             }
         }
@@ -317,10 +350,14 @@ impl App {
     /// ローカル変更を優先して競合を解決する
     pub fn resolve_conflict_keep_local(&mut self) {
         // ローカル変更を優先して強制保存
-        if let Ok(mtime) = storage::save_todos(&self.todos) {
-            self.last_modified = mtime;
+        match storage::save_todos(&self.todos) {
+            Ok(mtime) => {
+                self.last_modified = mtime;
+                self.save_error = None;
+                self.conflict_detected = false;
+            }
+            Err(error) => self.save_error = Some(format!("Save failed: {}", error)),
         }
-        self.conflict_detected = false;
         self.needs_redraw = true;
     }
 
@@ -328,9 +365,27 @@ impl App {
     pub fn resolve_conflict_reload(&mut self) {
         // ファイルから再読み込み（ローカル変更を破棄）
         self.reload();
-        self.conflict_detected = false;
         self.needs_redraw = true;
     }
+}
+
+#[cfg(test)]
+pub(crate) fn isolate_test_storage() {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    struct TestDirectory(PathBuf);
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    thread_local! {
+        static DIRECTORY: TestDirectory = TestDirectory(std::env::temp_dir().join(format!(
+            "tui-todo-app-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)
+        )));
+    }
+    DIRECTORY.with(|directory| storage::set_test_storage_path(Some(directory.0.join("todos.md"))));
 }
 
 #[cfg(test)]
@@ -338,6 +393,7 @@ mod tests {
     use super::*;
 
     fn make_app_with(todos: Vec<Todo>, selected: usize) -> App {
+        isolate_test_storage();
         let mut list_state = ListState::default();
         let selected = if todos.is_empty() {
             list_state.select(None);
@@ -433,22 +489,6 @@ mod tests {
     }
 
     #[test]
-    fn has_external_conflict_true_when_current_is_newer() {
-        let last = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
-        let current = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(11);
-        assert!(has_external_conflict(Some(last), Some(current)));
-    }
-
-    #[test]
-    fn has_external_conflict_false_when_equal_or_missing() {
-        let t = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
-        assert!(!has_external_conflict(Some(t), Some(t)));
-        assert!(!has_external_conflict(Some(t), None));
-        assert!(!has_external_conflict(None, Some(t)));
-        assert!(!has_external_conflict(None, None));
-    }
-
-    #[test]
     fn resolve_conflict_reload_clears_flag() {
         let mut app = make_app_with(vec![Todo::test("a")], 0);
         app.conflict_detected = true;
@@ -463,10 +503,16 @@ mod tests {
         for _ in 0..crate::todo::MAX_TEXT_LENGTH {
             app.input_char('あ');
         }
-        assert_eq!(app.input_buffer.chars().count(), crate::todo::MAX_TEXT_LENGTH);
+        assert_eq!(
+            app.input_buffer.chars().count(),
+            crate::todo::MAX_TEXT_LENGTH
+        );
         // MAX_TEXT_LENGTH+1文字目は拒否される
         app.input_char('い');
-        assert_eq!(app.input_buffer.chars().count(), crate::todo::MAX_TEXT_LENGTH);
+        assert_eq!(
+            app.input_buffer.chars().count(),
+            crate::todo::MAX_TEXT_LENGTH
+        );
     }
 
     #[test]
@@ -563,7 +609,12 @@ mod tests {
     #[test]
     fn move_task_to_reorders_correctly() {
         let mut app = make_app_with(
-            vec![Todo::test("a"), Todo::test("b"), Todo::test("c"), Todo::test("d")],
+            vec![
+                Todo::test("a"),
+                Todo::test("b"),
+                Todo::test("c"),
+                Todo::test("d"),
+            ],
             0,
         );
         app.move_task_to(0, 2);
@@ -661,5 +712,54 @@ mod tests {
 
         app.quit();
         assert!(app.needs_redraw);
+    }
+    #[test]
+    fn input_rejects_control_characters() {
+        let mut app = make_app_with(vec![], 0);
+        for ch in "a\n\r\t\u{1b}日".chars() {
+            app.input_char(ch);
+        }
+        assert_eq!(app.input_buffer, "a日");
+    }
+
+    #[test]
+    fn failed_conflict_resolution_keeps_local_state_and_error() {
+        let mut app = make_app_with(vec![Todo::test("local")], 0);
+        let path = storage::get_storage_path().unwrap();
+        std::fs::create_dir_all(&path).unwrap();
+        app.conflict_detected = true;
+        app.resolve_conflict_keep_local();
+        assert!(app.conflict_detected);
+        assert!(app.save_error.is_some());
+        app.resolve_conflict_reload();
+        assert!(app.conflict_detected);
+        assert_eq!(app.todos[0].text, "local");
+    }
+
+    #[cfg(feature = "watch")]
+    #[test]
+    fn watcher_defers_reload_during_editing_and_conflicts() {
+        let mut app = make_app_with(vec![Todo::test("local")], 0);
+        storage::save_todos(&[Todo::test("external")]).unwrap();
+        app.start_editing();
+        assert!(!app.reload_if_safe());
+        assert_eq!(app.todos[0].text, "local");
+        app.cancel_editing();
+        app.conflict_detected = true;
+        assert!(!app.reload_if_safe());
+        assert_eq!(app.todos[0].text, "local");
+        app.conflict_detected = false;
+        assert!(app.reload_if_safe());
+        assert_eq!(app.todos[0].text, "external");
+    }
+    #[test]
+    fn editing_overlong_external_text_keeps_buffer_for_correction() {
+        let mut app = make_app_with(vec![Todo::test("original")], 0);
+        app.start_editing();
+        app.input_buffer = "日".repeat(crate::todo::MAX_TEXT_LENGTH + 1);
+        app.confirm_editing();
+        assert_eq!(app.input_mode, InputMode::Editing);
+        assert_eq!(app.todos[0].text, "original");
+        assert!(app.save_error.is_some());
     }
 }

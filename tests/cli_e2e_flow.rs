@@ -16,6 +16,7 @@ fn cli_e2e_basic_flow() {
     assert!(list_before.contains("2: [ ] task two"));
 
     run_ok(&dir, &["done", "1"]);
+    run_ok(&dir, &["done", "1"]);
     let list_after_done = run_ok(&dir, &["list"]);
     assert!(list_after_done.contains("1: [x] task one"));
 
@@ -29,4 +30,41 @@ fn cli_e2e_basic_flow() {
     assert!(list_after_clear.contains("No tasks."));
 
     std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");
+}
+
+#[test]
+fn parallel_adds_preserve_every_successful_write() {
+    use std::process::{Command, Stdio};
+    let dir = unique_temp_dir("tui-todo-parallel");
+    run_ok(&dir, &["init"]);
+    let children: Vec<_> = (0..24)
+        .map(|i| {
+            Command::new(env!("CARGO_BIN_EXE_tui-todo"))
+                .args(["add", &format!("task-{i}")])
+                .current_dir(&dir)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let list = run_ok(&dir, &["list"]);
+    assert_eq!(list.lines().count(), 24);
+    for i in 0..24 {
+        assert_eq!(
+            list.lines()
+                .filter(|line| line.ends_with(&format!(" task-{i}")))
+                .count(),
+            1
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

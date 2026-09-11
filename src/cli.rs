@@ -4,7 +4,7 @@ use crate::service;
 use crate::storage;
 
 #[derive(Parser)]
-#[command(name = "tui-todo")]
+#[command(name = "tui-todo", version)]
 #[command(about = "Terminal-based task manager with TUI and CLI")]
 pub struct Cli {
     #[command(subcommand)]
@@ -85,13 +85,14 @@ fn list_tasks() -> anyhow::Result<()> {
 
     for (i, todo) in todos.iter().enumerate() {
         let checkbox = if todo.completed { "[x]" } else { "[ ]" };
-        println!("{}: {} {}", i + 1, checkbox, todo.text);
+        let important = if todo.important { "[!] " } else { "" };
+        println!("{}: {} {}{}", i + 1, checkbox, important, todo.text);
     }
     Ok(())
 }
 
 fn mark_done(number: usize) -> anyhow::Result<()> {
-    let (text, _) = service::toggle_task(number)?;
+    let (text, _) = service::complete_task(number)?;
     println!("Done: {}", text);
     Ok(())
 }
@@ -104,8 +105,9 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
 
 fn clear_tasks(force: bool) -> anyhow::Result<()> {
     // 確認プロンプト（--force でスキップ）はCLI固有のため残す
+    let mut confirmed_mtime = None;
     if !force {
-        let todos = storage::load_todos()?.0;
+        let (todos, mtime) = storage::load_todos()?;
         let count = todos.len();
 
         if count == 0 {
@@ -123,9 +125,13 @@ fn clear_tasks(force: bool) -> anyhow::Result<()> {
             println!("Cancelled.");
             return Ok(());
         }
+        confirmed_mtime = Some(mtime);
     }
 
-    let count = service::clear_tasks()?;
+    let count = match confirmed_mtime {
+        Some(mtime) => service::clear_tasks_if_unchanged(&mtime)?,
+        None => service::clear_tasks()?,
+    };
     if count == 0 {
         println!("No tasks to clear.");
     } else {
@@ -166,7 +172,9 @@ mod tests {
         })
         .expect("add should succeed");
 
-        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
+        let todos = storage::load_todos()
+            .map(|(t, _)| t)
+            .expect("load should succeed");
         assert_eq!(todos.len(), 2);
         assert_eq!(todos[0].text, "task one");
         assert_eq!(todos[1].text, "task two");
@@ -182,7 +190,9 @@ mod tests {
         .expect("add should succeed");
         run_command(Command::Done { number: 1 }).expect("done should succeed");
 
-        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
+        let todos = storage::load_todos()
+            .map(|(t, _)| t)
+            .expect("load should succeed");
         assert_eq!(todos.len(), 1);
         assert!(todos[0].completed);
     }
@@ -201,7 +211,9 @@ mod tests {
         .expect("add should succeed");
         run_command(Command::Delete { number: 1 }).expect("delete should succeed");
 
-        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
+        let todos = storage::load_todos()
+            .map(|(t, _)| t)
+            .expect("load should succeed");
         assert_eq!(todos.len(), 1);
         assert_eq!(todos[0].text, "task two");
     }
@@ -220,7 +232,9 @@ mod tests {
         .expect("add should succeed");
         run_command(Command::Clear { force: true }).expect("clear should succeed");
 
-        let todos = storage::load_todos().map(|(t, _)| t).expect("load should succeed");
+        let todos = storage::load_todos()
+            .map(|(t, _)| t)
+            .expect("load should succeed");
         assert!(todos.is_empty());
     }
 }

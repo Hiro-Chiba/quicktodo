@@ -23,18 +23,18 @@ impl From<std::io::Error> for ServiceError {
     }
 }
 
-/// load → mutate → conflict check → save の共通パターン
+/// ロックを保持して load → mutate → save を実行する
 pub fn load_modify_save<T>(
     mutate: impl FnOnce(&mut Vec<Todo>) -> Result<T, ServiceError>,
 ) -> Result<(Vec<Todo>, T), ServiceError> {
-    let (mut todos, mtime) = storage::load_todos().map_err(ServiceError::from)?;
+    let lock = storage::StorageLock::acquire()?;
+    let (mut todos, _) = storage::load_todos().map_err(ServiceError::from)?;
     let value = mutate(&mut todos)?;
-    storage::check_conflict(&mtime).map_err(ServiceError::from)?;
-    storage::save_todos(&todos).map_err(ServiceError::from)?;
+    lock.save(&todos)?;
     Ok((todos, value))
 }
 
-fn validate_text(text: &str) -> Result<(), ServiceError> {
+pub(crate) fn validate_text(text: &str) -> Result<(), ServiceError> {
     if text.trim().is_empty() {
         return Err(ServiceError("Text must not be empty".to_string()));
     }
@@ -119,16 +119,38 @@ pub fn delete_task(number: usize) -> Result<String, ServiceError> {
 
 /// 全タスクを削除し、削除された件数を返す
 pub fn clear_tasks() -> Result<usize, ServiceError> {
-    let (todos, mtime) = storage::load_todos().map_err(ServiceError::from)?;
-    let count = todos.len();
-
-    if count == 0 {
-        return Ok(0);
-    }
-
-    storage::check_conflict(&mtime).map_err(ServiceError::from)?;
-    storage::save_todos(&[]).map_err(ServiceError::from)?;
+    let (_, count) = load_modify_save(|todos| {
+        let count = todos.len();
+        todos.clear();
+        Ok(count)
+    })?;
     Ok(count)
+}
+
+pub fn clear_tasks_if_unchanged(
+    mtime: &Option<std::time::SystemTime>,
+) -> Result<usize, ServiceError> {
+    let lock = storage::StorageLock::acquire()?;
+    let (todos, current) = storage::load_todos()?;
+    if current != *mtime {
+        return Err(ServiceError(
+            "File was modified by another process. Please retry.".into(),
+        ));
+    }
+    let count = todos.len();
+    if count > 0 {
+        lock.save(&[])?;
+    }
+    Ok(count)
+}
+
+pub fn complete_task(number: usize) -> Result<(String, bool), ServiceError> {
+    let (_, result) = load_modify_save(|todos| {
+        let index = validate_task_number(number, todos.len())?;
+        todos[index].completed = true;
+        Ok((todos[index].text.clone(), true))
+    })?;
+    Ok(result)
 }
 
 /// 指定番号のタスクのテキストを変更し、変更前のテキストを返す
@@ -219,7 +241,7 @@ pub fn apply_priority_order(ordered_numbers: &[usize]) -> Result<usize, ServiceE
             }
         }
 
-        let mut reordered = Vec::with_capacity(todos.len());
+        let mut reordered = Vec::with_capacity(incomplete.len() + complete.len());
 
         // ordered_indices から O(1) で incomplete タスクを取り出す
         for index in &ordered_indices {
@@ -247,6 +269,62 @@ pub fn apply_priority_order(ordered_numbers: &[usize]) -> Result<usize, ServiceE
 mod tests {
     use super::*;
     use storage::StorageGuard;
+
+    #[test]
+    fn concurrent_adds_preserve_every_task() {
+        let _guard = StorageGuard::new("concurrent-adds");
+        let path = storage::get_storage_path().unwrap();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let handles: Vec<_> = (0..8)
+            .map(|thread| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    storage::set_test_storage_path(Some(path));
+                    barrier.wait();
+                    for task in 0..10 {
+                        add_task(&format!("{thread}-{task}")).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let todos = storage::load_todos().unwrap().0;
+        assert_eq!(todos.len(), 80);
+        assert_eq!(
+            todos
+                .into_iter()
+                .map(|todo| todo.text)
+                .collect::<HashSet<_>>()
+                .len(),
+            80
+        );
+    }
+
+    #[test]
+    fn complete_is_idempotent() {
+        let _guard = StorageGuard::new("complete");
+        add_task("task").unwrap();
+        complete_task(1).unwrap();
+        complete_task(1).unwrap();
+        assert!(storage::load_todos().unwrap().0[0].completed);
+    }
+
+    #[test]
+    fn rejected_mutation_preserves_original_file() {
+        let _guard = StorageGuard::new("rollback");
+        add_task("original").unwrap();
+        let path = storage::get_storage_path().unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let result: Result<_, ServiceError> = load_modify_save(|todos| {
+            todos.clear();
+            Err::<(), _>(ServiceError("abort".into()))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
 
     #[test]
     fn add_task_validates_text_length() {
@@ -407,14 +485,8 @@ mod tests {
     #[test]
     fn add_task_rejects_when_max_todos_reached() {
         let _guard = StorageGuard::new("svc-max-todos");
-        // MAX_TODOS は 10_000 なので直接テストは重すぎる。
-        // 代わりに validate_task_number 経由の整合性を確認。
-        // ここでは小規模に add_task の MAX_TODOS チェックロジックをテスト。
-        // load_modify_save 内のクロージャが正しくエラーを返すことを間接確認。
-        for i in 0..3 {
-            add_task(&format!("task {}", i)).expect("should succeed");
-        }
-        let todos = storage::load_todos().map(|(t, _)| t).expect("load");
-        assert_eq!(todos.len(), 3);
+        storage::save_todos(&vec![Todo::test("task"); MAX_TODOS]).unwrap();
+        assert!(add_task("one too many").unwrap_err().0.contains("Too many"));
+        assert_eq!(storage::load_todos().unwrap().0.len(), MAX_TODOS);
     }
 }

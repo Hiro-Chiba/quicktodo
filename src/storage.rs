@@ -1,15 +1,18 @@
 use std::env;
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::SystemTime;
 #[cfg(test)]
 use std::{cell::RefCell, thread_local};
 
 use crate::todo::Todo;
+
+static CACHED_STORAGE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024; // 10MB
 
@@ -20,9 +23,6 @@ pub(crate) const STORAGE_FILENAME: &str = "todos.md";
 pub(crate) const DIR_PERMISSIONS: u32 = 0o700;
 #[cfg(unix)]
 const FILE_PERMISSIONS: u32 = 0o600;
-
-/// キャッシュされたストレージパス（プロセス起動時に1回だけ解決）
-static CACHED_STORAGE_PATH: OnceLock<Result<PathBuf, String>> = OnceLock::new();
 
 #[cfg(test)]
 thread_local! {
@@ -49,7 +49,7 @@ fn resolve_storage_path() -> io::Result<PathBuf> {
     Ok(home.join(STORAGE_DIR_NAME).join(STORAGE_FILENAME))
 }
 
-/// ストレージパスを取得（キャッシュ付き、ローカル優先、グローバルフォールバック）
+/// ストレージパスを取得（ローカル優先、グローバルフォールバック）
 ///
 /// 1. カレントディレクトリに `.tui-todo/` があればローカル
 /// 2. なければ `~/.tui-todo/` をグローバルとして使用
@@ -59,14 +59,15 @@ pub(crate) fn get_storage_path() -> io::Result<PathBuf> {
         return Ok(path);
     }
 
-    // OnceLock でキャッシュ：初回のみ resolve_storage_path() を呼び出す
-    let result = CACHED_STORAGE_PATH.get_or_init(|| {
-        resolve_storage_path().map_err(|e| e.to_string())
-    });
-    match result {
-        Ok(path) => Ok(path.clone()),
-        Err(msg) => Err(io::Error::new(io::ErrorKind::NotFound, msg.as_str())),
+    let mut cached = CACHED_STORAGE_PATH
+        .lock()
+        .map_err(|_| io::Error::other("Storage path lock poisoned"))?;
+    if let Some(path) = cached.as_ref() {
+        return Ok(path.clone());
     }
+    let path = resolve_storage_path()?;
+    *cached = Some(path.clone());
+    Ok(path)
 }
 
 /// カレントディレクトリに `.tui-todo/` を作成してローカルストレージを初期化する
@@ -75,25 +76,29 @@ pub(crate) fn init_local() -> io::Result<PathBuf> {
     fs::create_dir_all(&local_dir)?;
     #[cfg(unix)]
     fs::set_permissions(&local_dir, fs::Permissions::from_mode(DIR_PERMISSIONS))?;
-    Ok(local_dir.join(STORAGE_FILENAME))
+    let path = local_dir.join(STORAGE_FILENAME);
+    *CACHED_STORAGE_PATH
+        .lock()
+        .map_err(|_| io::Error::other("Storage path lock poisoned"))? = Some(path.clone());
+    Ok(path)
 }
 
 /// ストレージファイルの最終更新時刻を取得する
 pub(crate) fn get_modified_time() -> io::Result<Option<SystemTime>> {
     let path = get_storage_path()?;
-    Ok(fs::metadata(&path).ok().and_then(|m| m.modified().ok()))
+    match fs::metadata(&path) {
+        Ok(metadata) => Ok(Some(metadata.modified()?)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
-/// 競合チェック：load時のmtimeと現在のmtimeを比較
-pub(crate) fn check_conflict(mtime: &Option<SystemTime>) -> io::Result<()> {
-    if let Some(last_mtime) = mtime {
-        if let Ok(Some(current_mtime)) = get_modified_time() {
-            if current_mtime > *last_mtime {
-                return Err(io::Error::other(
-                    "File was modified by another process. Please retry.",
-                ));
-            }
-        }
+fn check_conflict(mtime: &Option<SystemTime>) -> io::Result<()> {
+    if get_modified_time()? != *mtime {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "File was modified by another process. Please reload and retry.",
+        ));
     }
     Ok(())
 }
@@ -115,15 +120,20 @@ fn check_file_size(metadata: &fs::Metadata) -> io::Result<()> {
 /// ストレージからタスク一覧とタイムスタンプを読み込む
 pub(crate) fn load_todos() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     let path = get_storage_path()?;
-    let metadata = match fs::metadata(&path) {
-        Ok(m) => m,
+    let file = match fs::File::open(&path) {
+        Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), None)),
         Err(e) => return Err(e),
     };
+    let metadata = file.metadata()?;
     check_file_size(&metadata)?;
-    let content = fs::read_to_string(&path)?;
+    let mut content = String::new();
+    file.take(MAX_FILE_SIZE + 1).read_to_string(&mut content)?;
+    if content.len() as u64 > MAX_FILE_SIZE {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "File too large"));
+    }
     let todos = parse_markdown(&content);
-    let mtime = metadata.modified().ok();
+    let mtime = Some(metadata.modified()?);
     Ok((todos, mtime))
 }
 
@@ -137,39 +147,87 @@ fn ensure_storage_dir(path: &std::path::Path) -> io::Result<()> {
     Ok(())
 }
 
-/// 一時ファイル経由のアトミック書込（POSIX rename）
-fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
-    let tmp_path = path.with_extension("tmp");
-    fs::write(&tmp_path, content)?;
-    #[cfg(unix)]
-    if let Err(e) = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(FILE_PERMISSIONS)) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(e);
-    }
-    if let Err(e) = fs::rename(&tmp_path, path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(e);
-    }
-    Ok(())
+/// Keep this guard alive for the entire read, modify, and write transaction.
+/// A separate file keeps the lock stable when the Markdown file is replaced.
+pub(crate) struct StorageLock {
+    _file: fs::File,
 }
 
-/// タスク一覧をストレージに保存し、タイムスタンプを返す（アトミック書込）
+impl StorageLock {
+    pub(crate) fn acquire() -> io::Result<Self> {
+        let path = get_storage_path()?;
+        ensure_storage_dir(&path)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(FILE_PERMISSIONS);
+        }
+        let file = options.open(path.with_extension("lock"))?;
+        file.lock()?;
+        Ok(Self { _file: file })
+    }
+
+    pub(crate) fn save(&self, todos: &[Todo]) -> io::Result<Option<SystemTime>> {
+        let path = get_storage_path()?;
+        let content = to_markdown(todos);
+        if content.len() as u64 > MAX_FILE_SIZE {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "File too large"));
+        }
+        atomic_write(&path, &content)?;
+        get_modified_time()
+    }
+}
+
+fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let (tmp_path, mut file) = loop {
+        let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = path.with_extension(format!("{}.{}.tmp", std::process::id(), id));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(FILE_PERMISSIONS);
+        }
+        match options.open(&tmp_path) {
+            Ok(file) => break (tmp_path, file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let result = (|| {
+        file.write_all(content.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp_path, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result
+}
+
 pub(crate) fn save_todos(todos: &[Todo]) -> io::Result<Option<SystemTime>> {
-    let path = get_storage_path()?;
-    ensure_storage_dir(&path)?;
-    let content = to_markdown(todos);
-    atomic_write(&path, &content)?;
-    let mtime = fs::metadata(&path).ok().and_then(|m| m.modified().ok());
-    Ok(mtime)
+    StorageLock::acquire()?.save(todos)
+}
+
+pub(crate) fn save_todos_if_unchanged(
+    todos: &[Todo],
+    mtime: &Option<SystemTime>,
+) -> io::Result<Option<SystemTime>> {
+    let lock = StorageLock::acquire()?;
+    check_conflict(mtime)?;
+    lock.save(todos)
 }
 
 fn parse_markdown(content: &str) -> Vec<Todo> {
-    // 行数から概算容量を確保（ヘッダ・空行を除くためやや少なめ）
-    let estimated = content.lines().count().saturating_sub(2);
-    let mut todos = Vec::with_capacity(estimated);
+    let mut todos = Vec::new();
 
     for line in content.lines() {
-        let trimmed = line.trim();
+        let trimmed = line.trim_start();
 
         let (rest, completed) = if let Some(r) = trimmed
             .strip_prefix("- [x] ")
@@ -184,7 +242,11 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
 
         let (important, text) = parse_importance(rest);
         todos.push(Todo {
-            text: text.to_string(),
+            text: if text.starts_with(r"\[!]") || text.starts_with(r"\\") {
+                text[1..].to_string()
+            } else {
+                text.to_string()
+            },
             completed,
             important,
         });
@@ -195,7 +257,7 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
 
 fn parse_importance(text: &str) -> (bool, &str) {
     if let Some(rest) = text.strip_prefix("[!]") {
-        (true, rest.trim_start())
+        (true, rest.strip_prefix(' ').unwrap_or(rest))
     } else {
         (false, text)
     }
@@ -215,6 +277,9 @@ fn to_markdown(todos: &[Todo]) -> String {
         }
         if todo.important {
             buf.push_str("[!] ");
+        }
+        if todo.text.starts_with("[!]") || todo.text.starts_with('\\') {
+            buf.push('\\');
         }
         buf.push_str(&todo.text);
         buf.push('\n');
@@ -260,6 +325,96 @@ impl Drop for StorageGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_roundtrip_preserves_literal_markers_and_whitespace() {
+        for text in [
+            "[!] literal",
+            "[!]",
+            r"\[!] literal",
+            r"\\path",
+            "  padded  ",
+            "日本語",
+        ] {
+            for important in [false, true] {
+                let original = Todo::test_full(text, false, important);
+                let parsed = parse_markdown(&to_markdown(&[original]));
+                assert_eq!(parsed.len(), 1);
+                assert_eq!(parsed[0].text, text);
+                assert_eq!(parsed[0].important, important);
+            }
+        }
+    }
+
+    #[test]
+    fn conditional_save_rejects_creation_deletion_and_changed_timestamp() {
+        let _guard = StorageGuard::new("conditional");
+        let initial = vec![Todo::test("original")];
+        let mtime = save_todos(&initial).unwrap();
+        assert_eq!(
+            save_todos_if_unchanged(&[], &None).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        let path = get_storage_path().unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        assert_eq!(
+            save_todos_if_unchanged(&[], &mtime).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(load_todos().unwrap().0[0].text, "original");
+        fs::remove_file(path).unwrap();
+        assert_eq!(
+            save_todos_if_unchanged(&initial, &mtime)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists
+        );
+    }
+
+    #[test]
+    fn simultaneous_first_saves_have_only_one_winner() {
+        let _guard = StorageGuard::new("first-save");
+        let path = get_storage_path().unwrap();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    set_test_storage_path(Some(path));
+                    barrier.wait();
+                    save_todos_if_unchanged(&[Todo::new(i.to_string())], &None).is_ok()
+                })
+            })
+            .collect();
+        let successes = handles
+            .into_iter()
+            .filter_map(|handle| handle.join().unwrap().then_some(()))
+            .count();
+        assert_eq!(successes, 1);
+        assert_eq!(load_todos().unwrap().0.len(), 1);
+    }
+
+    #[test]
+    fn failed_atomic_replace_cleans_up_temporary_file() {
+        let _guard = StorageGuard::new("replace-failure");
+        let path = get_storage_path().unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(save_todos(&[Todo::test("task")]).is_err());
+        assert!(path.is_dir());
+        assert!(fs::read_dir(path.parent().unwrap()).unwrap().all(|entry| {
+            entry
+                .unwrap()
+                .path()
+                .extension()
+                .is_none_or(|ext| ext != "tmp")
+        }));
+    }
 
     #[test]
     fn parse_markdown_reads_checkboxes_only() {
@@ -337,13 +492,14 @@ not-a-task line
     }
 
     #[test]
-    #[ignore] // 10MB+ ファイルを生成するため通常テストでは除外
     fn load_todos_rejects_oversized_file() {
         let guard = StorageGuard::new("storage-oversize");
         let path = get_storage_path().expect("path");
         // MAX_FILE_SIZE + 1 バイトのファイルを作成
-        let content = "x".repeat((MAX_FILE_SIZE as usize) + 1);
-        fs::write(&path, &content).expect("write");
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_FILE_SIZE + 1)
+            .unwrap();
         let result = load_todos().map(|(todos, _)| todos);
         assert!(result.is_err());
         let err = result.unwrap_err();

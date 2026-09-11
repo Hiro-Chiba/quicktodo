@@ -62,3 +62,36 @@ fn clear_interactive_cancel_and_confirm_flow() {
 
     std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");
 }
+
+#[test]
+fn clear_rejects_changes_made_while_waiting_for_confirmation() {
+    use std::io::Read;
+    let dir = unique_temp_dir("tui-todo-clear-conflict");
+    run_ok(&dir, &["init"]);
+    run_ok(&dir, &["add", "original"]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tui-todo"))
+        .arg("clear")
+        .current_dir(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let prompt = "Delete all 1 task(s)? [y/N] ";
+    let mut output = vec![0; prompt.len()];
+    child
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut output)
+        .unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), prompt);
+    run_ok(&dir, &["add", "added during confirmation"]);
+    child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    let list = run_ok(&dir, &["list"]);
+    assert!(list.contains("original"));
+    assert!(list.contains("added during confirmation"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

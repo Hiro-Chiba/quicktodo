@@ -98,7 +98,10 @@ fn draw_todo_list(frame: &mut Frame, app: &mut App, area: Rect) {
 fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
     let (title, text): (&str, &str) = match app.input_mode {
         InputMode::Normal => ("Input", ""),
-        InputMode::Adding => ("New Task (Enter to confirm, Esc to cancel)", &app.input_buffer),
+        InputMode::Adding => (
+            "New Task (Enter to confirm, Esc to cancel)",
+            &app.input_buffer,
+        ),
         InputMode::Editing => (
             "Edit Task (Enter to confirm, Esc to cancel)",
             &app.input_buffer,
@@ -110,20 +113,38 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
         InputMode::Adding | InputMode::Editing => Style::default().fg(Color::Yellow),
     };
 
-    let input = Paragraph::new(text)
+    let visible = input_tail(text, area.width.saturating_sub(3) as usize);
+    let input = Paragraph::new(visible)
         .style(style)
         .block(Block::default().borders(Borders::ALL).title(title));
 
     frame.render_widget(input, area);
 
-    if matches!(app.input_mode, InputMode::Adding | InputMode::Editing) {
+    if matches!(app.input_mode, InputMode::Adding | InputMode::Editing)
+        && area.width > 2
+        && area.height > 2
+    {
         let left = area.x.saturating_add(1);
         let right = area.x.saturating_add(area.width.saturating_sub(2));
-        let desired = left.saturating_add(app.input_buffer.width() as u16);
+        let desired = left.saturating_add(visible.width() as u16);
         let cursor_x = desired.min(right);
         let cursor_y = area.y.saturating_add(1);
         frame.set_cursor_position((cursor_x, cursor_y));
     }
+}
+
+fn input_tail(text: &str, max_width: usize) -> &str {
+    let mut width = 0;
+    let mut start = text.len();
+    for (index, ch) in text.char_indices().rev() {
+        let next = ch.width().unwrap_or(0);
+        if width + next > max_width {
+            break;
+        }
+        width += next;
+        start = index;
+    }
+    &text[start..]
 }
 
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
@@ -264,31 +285,79 @@ fn help_context(mode: InputMode, conflict: bool) -> HelpContext {
 }
 
 const NORMAL_CHIPS: &[HelpChip] = &[
-    HelpChip { key: "a", label: "Add" },
-    HelpChip { key: "e", label: "Edit" },
-    HelpChip { key: "d", label: "Del" },
-    HelpChip { key: "Enter", label: "Toggle" },
-    HelpChip { key: "v", label: "View" },
-    HelpChip { key: "J/K", label: "Move" },
-    HelpChip { key: "q", label: "Quit" },
-    HelpChip { key: "!", label: "Mark" },
+    HelpChip {
+        key: "a",
+        label: "Add",
+    },
+    HelpChip {
+        key: "e",
+        label: "Edit",
+    },
+    HelpChip {
+        key: "d",
+        label: "Del",
+    },
+    HelpChip {
+        key: "Enter",
+        label: "Toggle",
+    },
+    HelpChip {
+        key: "v",
+        label: "View",
+    },
+    HelpChip {
+        key: "J/K",
+        label: "Move",
+    },
+    HelpChip {
+        key: "q",
+        label: "Quit",
+    },
+    HelpChip {
+        key: "!",
+        label: "Mark",
+    },
 ];
 
 const ADDING_CHIPS: &[HelpChip] = &[
-    HelpChip { key: "Enter", label: "Confirm" },
-    HelpChip { key: "Esc", label: "Cancel" },
+    HelpChip {
+        key: "Enter",
+        label: "Confirm",
+    },
+    HelpChip {
+        key: "Esc",
+        label: "Cancel",
+    },
 ];
 
 const EDITING_CHIPS: &[HelpChip] = &[
-    HelpChip { key: "Enter", label: "Confirm" },
-    HelpChip { key: "Esc", label: "Cancel" },
+    HelpChip {
+        key: "Enter",
+        label: "Confirm",
+    },
+    HelpChip {
+        key: "Esc",
+        label: "Cancel",
+    },
 ];
 
 const CONFLICT_CHIPS: &[HelpChip] = &[
-    HelpChip { key: "l", label: "Keep" },
-    HelpChip { key: "r", label: "Reload" },
-    HelpChip { key: "Esc", label: "Reload" },
-    HelpChip { key: "q", label: "Quit" },
+    HelpChip {
+        key: "l",
+        label: "Keep",
+    },
+    HelpChip {
+        key: "r",
+        label: "Reload",
+    },
+    HelpChip {
+        key: "Esc",
+        label: "Reload",
+    },
+    HelpChip {
+        key: "q",
+        label: "Quit",
+    },
 ];
 
 fn base_help_chips(context: HelpContext) -> &'static [HelpChip] {
@@ -413,37 +482,40 @@ fn draw_conflict_dialog(frame: &mut Frame) {
     }
 
     // 画面サイズに応じて文言を縮退し、狭幅でも選択肢が見えるようにする
-    let (headline, options): (Line, Vec<Line>) = if area.width >= CONFLICT_DIALOG_FULL_WIDTH && area.height >= CONFLICT_DIALOG_FULL_HEIGHT {
-        (
-            Line::from(Span::styled(
-                "  File modified externally!",
-                Style::default().fg(Color::Yellow),
-            )),
-            vec![
-                Line::from(""),
-                Line::from("  [l] Keep local changes"),
-                Line::from("  [r] Reload from file"),
-                Line::from("  [Esc] Reload from file"),
-                Line::from("  [q] Quit"),
-            ],
-        )
-    } else if area.width >= CONFLICT_DIALOG_COMPACT_WIDTH && area.height >= CONFLICT_DIALOG_COMPACT_HEIGHT {
-        (
-            Line::from(Span::styled(
-                "  File changed externally.",
-                Style::default().fg(Color::Yellow),
-            )),
-            vec![Line::from("  [l] keep  [r]/Esc reload  [q] quit")],
-        )
-    } else {
-        (
-            Line::from(Span::styled(
-                "  File changed.",
-                Style::default().fg(Color::Yellow),
-            )),
-            vec![Line::from("  [l]K [r]/Esc R [q]Q")],
-        )
-    };
+    let (headline, options): (Line, Vec<Line>) =
+        if area.width >= CONFLICT_DIALOG_FULL_WIDTH && area.height >= CONFLICT_DIALOG_FULL_HEIGHT {
+            (
+                Line::from(Span::styled(
+                    "  File modified externally!",
+                    Style::default().fg(Color::Yellow),
+                )),
+                vec![
+                    Line::from(""),
+                    Line::from("  [l] Keep local changes"),
+                    Line::from("  [r] Reload from file"),
+                    Line::from("  [Esc] Reload from file"),
+                    Line::from("  [q] Quit"),
+                ],
+            )
+        } else if area.width >= CONFLICT_DIALOG_COMPACT_WIDTH
+            && area.height >= CONFLICT_DIALOG_COMPACT_HEIGHT
+        {
+            (
+                Line::from(Span::styled(
+                    "  File changed externally.",
+                    Style::default().fg(Color::Yellow),
+                )),
+                vec![Line::from("  [l] keep  [r]/Esc reload  [q] quit")],
+            )
+        } else {
+            (
+                Line::from(Span::styled(
+                    "  File changed.",
+                    Style::default().fg(Color::Yellow),
+                )),
+                vec![Line::from("  [l]K [r]/Esc R [q]Q")],
+            )
+        };
 
     let mut text = Vec::new();
     text.push(Line::from(""));
@@ -510,7 +582,7 @@ fn draw_detail_popup(frame: &mut Frame, app: &App) {
     };
 
     // テキストをダイアログ幅に合わせて折り返す
-    let max_dialog_width = area.width.saturating_sub(4);
+    let max_dialog_width = area.width.saturating_sub(4).min(DETAIL_POPUP_MAX_WIDTH);
     let inner_width = max_dialog_width.saturating_sub(2) as usize; // borders
 
     let mut lines: Vec<Line> = Vec::new();
@@ -518,10 +590,7 @@ fn draw_detail_popup(frame: &mut Frame, app: &App) {
 
     // プレフィックス行
     let prefix_line = format!("  {}", prefix.trim_end());
-    lines.push(Line::from(Span::styled(
-        prefix_line,
-        todo_style(todo),
-    )));
+    lines.push(Line::from(Span::styled(prefix_line, todo_style(todo))));
     lines.push(Line::from(""));
 
     // タスクテキストを折り返して表示
@@ -572,7 +641,6 @@ fn draw_detail_popup(frame: &mut Frame, app: &App) {
 mod tests {
     use super::*;
     use ratatui::style::Modifier;
-
 
     fn line_text(line: &Line) -> String {
         line.spans
@@ -654,8 +722,14 @@ mod tests {
 
     #[test]
     fn narrow_rows_keep_tasks_distinguishable() {
-        let row_a = format_todo_row(&Todo::test_full("implement-login-flow-aaaaaaaa", false, false), 16);
-        let row_b = format_todo_row(&Todo::test_full("implement-login-flow-bbbbbbbb", false, false), 16);
+        let row_a = format_todo_row(
+            &Todo::test_full("implement-login-flow-aaaaaaaa", false, false),
+            16,
+        );
+        let row_b = format_todo_row(
+            &Todo::test_full("implement-login-flow-bbbbbbbb", false, false),
+            16,
+        );
         assert_ne!(row_a, row_b);
     }
 
@@ -683,5 +757,42 @@ mod tests {
         let style = selected_todo_style();
         assert_eq!(style.fg, None);
         assert_eq!(style.bg, None);
+    }
+    #[test]
+    fn long_input_keeps_unicode_tail_visible() {
+        assert_eq!(input_tail("abc日本語", 5), "本語");
+        assert_eq!(input_tail("abcdef", 3), "def");
+        assert_eq!(input_tail("日本語", 0), "");
+    }
+    #[test]
+    fn detail_wraps_at_popup_width_on_wide_terminals() {
+        crate::app::isolate_test_storage();
+        let mut app = App::new();
+        app.todos
+            .push(Todo::test(&format!("{} visible-tail", "x".repeat(80))));
+        app.show_detail = true;
+        let backend = ratatui::backend::TestBackend::new(120, 30);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let popup_rows: String = (8..23)
+            .flat_map(|y| (30..90).map(move |x| buffer[(x, y)].symbol()))
+            .collect();
+        assert!(popup_rows.contains("visible-tail"));
+    }
+
+    #[test]
+    fn tiny_terminals_render_in_all_modes() {
+        crate::app::isolate_test_storage();
+        for width in 0..5 {
+            for height in 0..8 {
+                let backend = ratatui::backend::TestBackend::new(width, height);
+                let mut terminal = ratatui::Terminal::new(backend).unwrap();
+                let mut app = App::new();
+                app.start_adding();
+                app.input_char('日');
+                terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+            }
+        }
     }
 }

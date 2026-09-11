@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 use std::panic;
 use std::sync::Once;
+#[cfg(feature = "watch")]
 use std::time::Duration;
 
 #[cfg(feature = "watch")]
@@ -8,8 +9,9 @@ use std::sync::mpsc;
 
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
-        KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
     },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
@@ -23,6 +25,7 @@ use crate::ui;
 #[cfg(feature = "watch")]
 use crate::watcher::{self, WatcherEvent};
 
+#[cfg(feature = "watch")]
 const IDLE_POLL_MS: u64 = 250;
 
 /// パニックフックが既にインストールされたかどうかを追跡
@@ -35,7 +38,12 @@ fn install_panic_hook() {
         panic::set_hook(Box::new(move |panic_info| {
             // ターミナル状態を復元
             let _ = disable_raw_mode();
-            let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
+            let _ = execute!(
+                io::stdout(),
+                DisableBracketedPaste,
+                DisableMouseCapture,
+                LeaveAlternateScreen
+            );
             let _ = io::stdout().flush();
 
             // 元のパニックハンドラを呼び出してスタックトレースを表示
@@ -44,22 +52,35 @@ fn install_panic_hook() {
     });
 }
 
+struct TerminalGuard;
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(
+            io::stdout(),
+            DisableBracketedPaste,
+            DisableMouseCapture,
+            LeaveAlternateScreen
+        );
+        let _ = io::stdout().flush();
+    }
+}
+
 pub fn run() -> anyhow::Result<()> {
     install_panic_hook();
-
     enable_raw_mode()?;
+    let _guard = TerminalGuard;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
-
+    execute!(
+        stdout,
+        EnterAlternateScreen,
+        EnableMouseCapture,
+        EnableBracketedPaste
+    )?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
-
-    let result = run_app(&mut terminal);
-
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), DisableMouseCapture, LeaveAlternateScreen)?;
-
-    result
+    run_app(&mut terminal)
 }
 
 fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Result<()> {
@@ -73,25 +94,32 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
         (debouncer, rx)
     };
 
+    #[cfg(feature = "watch")]
+    let mut reload_pending = false;
+
     loop {
         if app.needs_redraw {
             terminal.draw(|f| ui::draw(f, &mut app))?;
             app.needs_redraw = false;
         }
 
-        let timeout = if app.needs_redraw {
-            Duration::from_millis(0)
-        } else {
-            Duration::from_millis(IDLE_POLL_MS)
-        };
+        #[cfg(feature = "watch")]
+        let ready = event::poll(Duration::from_millis(IDLE_POLL_MS))?;
+        #[cfg(not(feature = "watch"))]
+        let ready = true;
 
-        if event::poll(timeout)? {
+        if ready {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
                     handle_key(&mut app, &key);
                 }
                 Event::Mouse(mouse) => {
                     handle_mouse(&mut app, &mouse);
+                }
+                Event::Paste(text) if app.input_mode != InputMode::Normal => {
+                    for ch in text.chars() {
+                        app.input_char(ch);
+                    }
                 }
                 Event::Resize(_, _) => {
                     app.needs_redraw = true;
@@ -101,8 +129,14 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
         }
 
         #[cfg(feature = "watch")]
-        while let Ok(WatcherEvent::FileChanged) = rx.try_recv() {
-            app.reload();
+        {
+            if matches!(rx.try_recv(), Ok(WatcherEvent::FileChanged)) {
+                while rx.try_recv().is_ok() {}
+                reload_pending = true;
+            }
+            if reload_pending && app.reload_if_safe() {
+                reload_pending = false;
+            }
         }
 
         if app.should_quit {
@@ -120,10 +154,11 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         return;
     }
 
-    // 任意キー押下時にsave_errorをクリア
-    if app.save_error.is_some() {
-        app.save_error = None;
-        app.needs_redraw = true;
+    if key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
+        return;
     }
 
     let code = key.code;
@@ -186,15 +221,17 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
 
 fn handle_mouse(app: &mut App, mouse: &MouseEvent) {
     // Adding/Editing モード、conflict/detail表示中は無視
-    if !matches!(app.input_mode, InputMode::Normal)
-        || app.conflict_detected
-        || app.show_detail
-    {
+    if !matches!(app.input_mode, InputMode::Normal) || app.conflict_detected || app.show_detail {
         return;
     }
 
     match mouse.kind {
         MouseEventKind::Down(MouseButton::Left) => {
+            if mouse.column <= app.list_area.x
+                || mouse.column >= app.list_area.right().saturating_sub(1)
+            {
+                return;
+            }
             if let Some(index) = app.hit_test(mouse.row) {
                 app.selected = index;
                 app.list_state.select(Some(index));
@@ -209,9 +246,13 @@ fn handle_mouse(app: &mut App, mouse: &MouseEvent) {
             if app.drag.is_some() {
                 let content_start = app.list_area.y + 1;
                 let last_index = app.todos.len().saturating_sub(1);
-                let clamped = app.hit_test(mouse.row).unwrap_or(
-                    if mouse.row < content_start { 0 } else { last_index }
-                );
+                let clamped = app
+                    .hit_test(mouse.row)
+                    .unwrap_or(if mouse.row < content_start {
+                        0
+                    } else {
+                        last_index
+                    });
                 if let Some(ref mut drag) = app.drag {
                     if drag.current != clamped {
                         drag.current = clamped;
@@ -251,6 +292,7 @@ mod tests {
     }
 
     fn make_app_with_selection(todos: Vec<Todo>, mode: InputMode, selected: usize) -> App {
+        crate::app::isolate_test_storage();
         let mut list_state = ListState::default();
         let selected = if todos.is_empty() {
             list_state.select(None);
@@ -469,10 +511,7 @@ mod tests {
 
     #[test]
     fn handle_mouse_scroll_down_moves_selection() {
-        let mut app = make_app(
-            vec![Todo::test("a"), Todo::test("b")],
-            InputMode::Normal,
-        );
+        let mut app = make_app(vec![Todo::test("a"), Todo::test("b")], InputMode::Normal);
         let mouse = MouseEvent {
             kind: MouseEventKind::ScrollDown,
             column: 5,
@@ -485,11 +524,8 @@ mod tests {
 
     #[test]
     fn handle_mouse_scroll_up_moves_selection() {
-        let mut app = make_app_with_selection(
-            vec![Todo::test("a"), Todo::test("b")],
-            InputMode::Normal,
-            1,
-        );
+        let mut app =
+            make_app_with_selection(vec![Todo::test("a"), Todo::test("b")], InputMode::Normal, 1);
         let mouse = MouseEvent {
             kind: MouseEventKind::ScrollUp,
             column: 5,
@@ -520,10 +556,7 @@ mod tests {
 
     #[test]
     fn handle_mouse_ignored_in_adding_mode() {
-        let mut app = make_app(
-            vec![Todo::test("a"), Todo::test("b")],
-            InputMode::Adding,
-        );
+        let mut app = make_app(vec![Todo::test("a"), Todo::test("b")], InputMode::Adding);
         app.list_area = Rect::new(0, 0, 40, 5);
         let mouse = MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
@@ -534,5 +567,20 @@ mod tests {
         handle_mouse(&mut app, &mouse);
         assert_eq!(app.selected, 0);
         assert!(app.drag.is_none());
+    }
+    #[test]
+    fn control_shortcuts_do_not_insert_or_delete_tasks() {
+        let mut app = make_app(vec![Todo::test("keep")], InputMode::Normal);
+        handle_key(
+            &mut app,
+            &KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+        );
+        assert_eq!(app.todos.len(), 1);
+        app.start_adding();
+        handle_key(
+            &mut app,
+            &KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+        );
+        assert!(app.input_buffer.is_empty());
     }
 }
