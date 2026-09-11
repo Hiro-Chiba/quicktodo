@@ -7,17 +7,17 @@ use crate::storage;
 
 pub(super) fn dispatch(name: &str, arguments: &Value) -> Result<String, String> {
     match name {
-        "tui_todo_add" => tool_add(arguments),
-        "tui_todo_list" => tool_list(arguments),
-        "tui_todo_toggle" => tool_toggle(arguments),
-        "tui_todo_delete" => tool_delete(arguments),
-        "tui_todo_delete_multiple" => tool_delete_multiple(arguments),
-        "tui_todo_init" => tool_init(),
-        "tui_todo_clear" => tool_clear(),
-        "tui_todo_edit" => tool_edit(arguments),
-        "tui_todo_toggle_important" => tool_toggle_important(arguments),
-        "tui_todo_toggle_multiple" => tool_toggle_multiple(arguments),
-        "tui_todo_apply_priority_order" => tool_apply_priority_order(arguments),
+        "quicktodo_add" => tool_add(arguments),
+        "quicktodo_list" => tool_list(arguments),
+        "quicktodo_toggle" => tool_toggle(arguments),
+        "quicktodo_delete" => tool_delete(arguments),
+        "quicktodo_delete_multiple" => tool_delete_multiple(arguments),
+        "quicktodo_init" => tool_init(),
+        "quicktodo_clear" => tool_clear(),
+        "quicktodo_edit" => tool_edit(arguments),
+        "quicktodo_toggle_important" => tool_toggle_important(arguments),
+        "quicktodo_toggle_multiple" => tool_toggle_multiple(arguments),
+        "quicktodo_apply_priority_order" => tool_apply_priority_order(arguments),
         _ => Err(format!("Unknown tool: {}", name)),
     }
 }

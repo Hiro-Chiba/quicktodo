@@ -552,7 +552,7 @@ pub(crate) fn isolate_test_storage() {
     }
     thread_local! {
         static DIRECTORY: TestDirectory = TestDirectory(std::env::temp_dir().join(format!(
-            "tui-todo-app-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)
+            "quicktodo-app-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)
         )));
     }
     DIRECTORY.with(|directory| storage::set_test_storage_path(Some(directory.0.join("todos.md"))));

@@ -6,7 +6,7 @@ use crate::service;
 use crate::storage;
 
 #[derive(Parser)]
-#[command(name = "tui-todo", version)]
+#[command(name = "quicktodo", version)]
 #[command(about = "Terminal-based task manager with TUI and CLI")]
 pub struct Cli {
     #[command(subcommand)]
@@ -15,7 +15,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Initialize local .tui-todo/ in current directory
+    /// Initialize local .quicktodo/ in current directory
     Init,
     /// Show current storage path
     Path,

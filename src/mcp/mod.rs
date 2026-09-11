@@ -51,7 +51,7 @@ impl JsonRpcResponse {
     }
 }
 
-const SERVER_NAME: &str = "tui-todo";
+const SERVER_NAME: &str = "quicktodo";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_JSON_LINE_LENGTH: usize = 1_048_576; // 1MB
 
@@ -178,7 +178,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
     json!({
         "tools": [
             {
-                "name": "tui_todo_add",
+                "name": "quicktodo_add",
                 "description": "Add task",
                 "inputSchema": {
                     "type": "object",
@@ -189,7 +189,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_list",
+                "name": "quicktodo_list",
                 "description": "List tasks with status",
                 "inputSchema": {
                     "type": "object",
@@ -202,7 +202,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_toggle",
+                "name": "quicktodo_toggle",
                 "description": "Toggle done/undone",
                 "inputSchema": {
                     "type": "object",
@@ -213,7 +213,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_delete",
+                "name": "quicktodo_delete",
                 "description": "Delete task",
                 "inputSchema": {
                     "type": "object",
@@ -224,7 +224,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_delete_multiple",
+                "name": "quicktodo_delete_multiple",
                 "description": "Delete multiple tasks atomically",
                 "inputSchema": {
                     "type": "object",
@@ -238,7 +238,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_init",
+                "name": "quicktodo_init",
                 "description": "Init local storage",
                 "inputSchema": {
                     "type": "object",
@@ -246,7 +246,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_clear",
+                "name": "quicktodo_clear",
                 "description": "Delete all tasks",
                 "inputSchema": {
                     "type": "object",
@@ -254,7 +254,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_edit",
+                "name": "quicktodo_edit",
                 "description": "Edit task text",
                 "inputSchema": {
                     "type": "object",
@@ -266,7 +266,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_toggle_important",
+                "name": "quicktodo_toggle_important",
                 "description": "Toggle important flag",
                 "inputSchema": {
                     "type": "object",
@@ -277,7 +277,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_toggle_multiple",
+                "name": "quicktodo_toggle_multiple",
                 "description": "Toggle done/undone for multiple tasks atomically",
                 "inputSchema": {
                     "type": "object",
@@ -291,7 +291,7 @@ static TOOLS_LIST_RESULT: LazyLock<Value> = LazyLock::new(|| {
                 }
             },
             {
-                "name": "tui_todo_apply_priority_order",
+                "name": "quicktodo_apply_priority_order",
                 "description": "Apply AI-provided priority order (completed tasks stay at end)",
                 "inputSchema": {
                     "type": "object",
@@ -415,14 +415,14 @@ mod tests {
             .map(|t| t["name"].as_str().expect("tool name should be string"))
             .collect();
 
-        assert!(names.contains(&"tui_todo_toggle_important"));
-        assert!(names.contains(&"tui_todo_apply_priority_order"));
-        assert!(names.contains(&"tui_todo_delete_multiple"));
-        assert!(names.contains(&"tui_todo_toggle_multiple"));
+        assert!(names.contains(&"quicktodo_toggle_important"));
+        assert!(names.contains(&"quicktodo_apply_priority_order"));
+        assert!(names.contains(&"quicktodo_delete_multiple"));
+        assert!(names.contains(&"quicktodo_toggle_multiple"));
 
         let list_tool = tools
             .iter()
-            .find(|t| t["name"] == "tui_todo_list")
+            .find(|t| t["name"] == "quicktodo_list")
             .expect("list tool should exist");
         let status_enum = list_tool["inputSchema"]["properties"]["status"]["enum"]
             .as_array()
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn tools_call_unknown_tool_sets_is_error() {
         let value = handle_tools_call(&json!({
-            "name": "tui_todo_unknown_tool",
+            "name": "quicktodo_unknown_tool",
             "arguments": {}
         }))
         .expect("wrapper should return isError response");
@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn tools_call_toggle_important_requires_number() {
         let value = handle_tools_call(&json!({
-            "name": "tui_todo_toggle_important",
+            "name": "quicktodo_toggle_important",
             "arguments": {}
         }))
         .expect("wrapper should return isError response");
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn tools_call_delete_multiple_requires_numbers() {
         let value = handle_tools_call(&json!({
-            "name": "tui_todo_delete_multiple",
+            "name": "quicktodo_delete_multiple",
             "arguments": {}
         }))
         .expect("wrapper should return isError response");
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn tools_call_toggle_multiple_requires_numbers() {
         let value = handle_tools_call(&json!({
-            "name": "tui_todo_toggle_multiple",
+            "name": "quicktodo_toggle_multiple",
             "arguments": {}
         }))
         .expect("wrapper should return isError response");
@@ -490,7 +490,7 @@ mod tests {
     #[test]
     fn tools_call_list_rejects_invalid_status() {
         let value = handle_tools_call(&json!({
-            "name": "tui_todo_list",
+            "name": "quicktodo_list",
             "arguments": { "status": "invalid" }
         }))
         .expect("wrapper should return isError response");
@@ -502,7 +502,7 @@ mod tests {
     #[test]
     fn tools_call_priority_order_requires_integer_items() {
         let value = handle_tools_call(&json!({
-            "name": "tui_todo_apply_priority_order",
+            "name": "quicktodo_apply_priority_order",
             "arguments": {
                 "ordered_numbers": [1, "x", 2]
             }
@@ -516,7 +516,7 @@ mod tests {
     #[test]
     fn tools_call_priority_order_requires_argument() {
         let value = handle_tools_call(&json!({
-            "name": "tui_todo_apply_priority_order",
+            "name": "quicktodo_apply_priority_order",
             "arguments": {}
         }))
         .expect("wrapper should return isError response");

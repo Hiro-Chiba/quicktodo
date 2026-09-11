@@ -15,7 +15,7 @@ struct McpHarness {
 
 impl McpHarness {
     fn spawn(cwd: &Path) -> Self {
-        let exe = env!("CARGO_BIN_EXE_tui-todo");
+        let exe = env!("CARGO_BIN_EXE_quicktodo");
         let home = cwd.join("home");
         std::fs::create_dir_all(&home).unwrap();
         let mut child = Command::new(exe)
@@ -113,7 +113,7 @@ impl McpHarness {
 
 #[test]
 fn mcp_e2e_basic_flow_with_priority_and_important() {
-    let dir = common::unique_temp_dir("tui-todo-mcp-e2e");
+    let dir = common::unique_temp_dir("quicktodo-mcp-e2e");
     let mut mcp = McpHarness::spawn(&dir);
 
     let init = mcp.request(
@@ -124,7 +124,7 @@ fn mcp_e2e_basic_flow_with_priority_and_important() {
             "clientInfo": { "name": "test", "version": "0" }
         }),
     );
-    assert_eq!(init["result"]["serverInfo"]["name"], json!("tui-todo"));
+    assert_eq!(init["result"]["serverInfo"]["name"], json!("quicktodo"));
 
     let tools = mcp.request("tools/list", json!({}));
     let names: Vec<&str> = tools["result"]["tools"]
@@ -133,25 +133,25 @@ fn mcp_e2e_basic_flow_with_priority_and_important() {
         .iter()
         .map(|tool| tool["name"].as_str().expect("tool name should be string"))
         .collect();
-    assert!(names.contains(&"tui_todo_toggle_important"));
-    assert!(names.contains(&"tui_todo_apply_priority_order"));
-    assert!(names.contains(&"tui_todo_delete_multiple"));
-    assert!(names.contains(&"tui_todo_toggle_multiple"));
+    assert!(names.contains(&"quicktodo_toggle_important"));
+    assert!(names.contains(&"quicktodo_apply_priority_order"));
+    assert!(names.contains(&"quicktodo_delete_multiple"));
+    assert!(names.contains(&"quicktodo_toggle_multiple"));
 
-    mcp.call_tool_text("tui_todo_init", json!({}));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "A task" }));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "B task" }));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "C task" }));
-    mcp.call_tool_text("tui_todo_toggle", json!({ "number": 2 }));
-    mcp.call_tool_text("tui_todo_toggle_important", json!({ "number": 2 }));
+    mcp.call_tool_text("quicktodo_init", json!({}));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "A task" }));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "B task" }));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "C task" }));
+    mcp.call_tool_text("quicktodo_toggle", json!({ "number": 2 }));
+    mcp.call_tool_text("quicktodo_toggle_important", json!({ "number": 2 }));
 
     let reorder = mcp.call_tool_text(
-        "tui_todo_apply_priority_order",
+        "quicktodo_apply_priority_order",
         json!({ "ordered_numbers": [3, 1, 2] }),
     );
     assert!(reorder.contains("Completed tasks kept at end"));
 
-    let list = mcp.call_tool_text("tui_todo_list", json!({}));
+    let list = mcp.call_tool_text("quicktodo_list", json!({}));
     assert!(list.contains("1: [ ] C task"), "unexpected list: {}", list);
     assert!(list.contains("2: [ ] A task"), "unexpected list: {}", list);
     assert!(
@@ -166,7 +166,7 @@ fn mcp_e2e_basic_flow_with_priority_and_important() {
 
 #[test]
 fn mcp_e2e_error_paths_for_priority_and_important() {
-    let dir = common::unique_temp_dir("tui-todo-mcp-e2e");
+    let dir = common::unique_temp_dir("quicktodo-mcp-e2e");
     let mut mcp = McpHarness::spawn(&dir);
 
     let _ = mcp.request(
@@ -178,12 +178,12 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
         }),
     );
 
-    mcp.call_tool_text("tui_todo_init", json!({}));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "A task" }));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "B task" }));
+    mcp.call_tool_text("quicktodo_init", json!({}));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "A task" }));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "B task" }));
 
     let duplicate = mcp.call_tool(
-        "tui_todo_apply_priority_order",
+        "quicktodo_apply_priority_order",
         json!({ "ordered_numbers": [1, 1] }),
     );
     assert_eq!(duplicate["result"]["isError"], json!(true));
@@ -193,7 +193,7 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
     assert!(duplicate_text.contains("Duplicate task number"));
 
     let out_of_range = mcp.call_tool(
-        "tui_todo_apply_priority_order",
+        "quicktodo_apply_priority_order",
         json!({ "ordered_numbers": [99] }),
     );
     assert_eq!(out_of_range["result"]["isError"], json!(true));
@@ -203,7 +203,7 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
     assert!(out_of_range_text.contains("not found"));
 
     let zero = mcp.call_tool(
-        "tui_todo_apply_priority_order",
+        "quicktodo_apply_priority_order",
         json!({ "ordered_numbers": [0] }),
     );
     assert_eq!(zero["result"]["isError"], json!(true));
@@ -212,34 +212,34 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
         .expect("error text");
     assert!(zero_text.contains(">= 1"));
 
-    let toggle_missing = mcp.call_tool("tui_todo_toggle_important", json!({ "number": 99 }));
+    let toggle_missing = mcp.call_tool("quicktodo_toggle_important", json!({ "number": 99 }));
     assert_eq!(toggle_missing["result"]["isError"], json!(true));
     let toggle_missing_text = toggle_missing["result"]["content"][0]["text"]
         .as_str()
         .expect("error text");
     assert!(toggle_missing_text.contains("not found"));
 
-    let unknown = mcp.call_tool("tui_todo_unknown", json!({}));
+    let unknown = mcp.call_tool("quicktodo_unknown", json!({}));
     assert_eq!(unknown["result"]["isError"], json!(true));
     let unknown_text = unknown["result"]["content"][0]["text"]
         .as_str()
         .expect("error text");
     assert!(unknown_text.contains("Unknown tool"));
 
-    let delete_atomic = mcp.call_tool("tui_todo_delete_multiple", json!({ "numbers": [1, 99] }));
+    let delete_atomic = mcp.call_tool("quicktodo_delete_multiple", json!({ "numbers": [1, 99] }));
     assert_eq!(delete_atomic["result"]["isError"], json!(true));
     let delete_atomic_text = delete_atomic["result"]["content"][0]["text"]
         .as_str()
         .expect("error text");
     assert!(delete_atomic_text.contains("not found"));
 
-    let before = mcp.call_tool_text("tui_todo_list", json!({}));
+    let before = mcp.call_tool_text("quicktodo_list", json!({}));
     let noop = mcp.call_tool_text(
-        "tui_todo_apply_priority_order",
+        "quicktodo_apply_priority_order",
         json!({ "ordered_numbers": [] }),
     );
     assert!(noop.contains("Applied priority order to 0 task(s)."));
-    let after = mcp.call_tool_text("tui_todo_list", json!({}));
+    let after = mcp.call_tool_text("quicktodo_list", json!({}));
     assert_eq!(before, after);
 
     mcp.shutdown();
@@ -248,7 +248,7 @@ fn mcp_e2e_error_paths_for_priority_and_important() {
 
 #[test]
 fn mcp_e2e_bulk_operations_and_filters() {
-    let dir = common::unique_temp_dir("tui-todo-mcp-e2e");
+    let dir = common::unique_temp_dir("quicktodo-mcp-e2e");
     let mut mcp = McpHarness::spawn(&dir);
 
     let _ = mcp.request(
@@ -260,17 +260,17 @@ fn mcp_e2e_bulk_operations_and_filters() {
         }),
     );
 
-    mcp.call_tool_text("tui_todo_init", json!({}));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "A task" }));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "B task" }));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "C task" }));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "D task" }));
-    mcp.call_tool_text("tui_todo_add", json!({ "text": "E task" }));
+    mcp.call_tool_text("quicktodo_init", json!({}));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "A task" }));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "B task" }));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "C task" }));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "D task" }));
+    mcp.call_tool_text("quicktodo_add", json!({ "text": "E task" }));
 
-    let toggled = mcp.call_tool_text("tui_todo_toggle_multiple", json!({ "numbers": [2, 5] }));
+    let toggled = mcp.call_tool_text("quicktodo_toggle_multiple", json!({ "numbers": [2, 5] }));
     assert_eq!(toggled, "Toggled 2 task(s).");
 
-    let pending = mcp.call_tool_text("tui_todo_list", json!({ "status": "pending" }));
+    let pending = mcp.call_tool_text("quicktodo_list", json!({ "status": "pending" }));
     assert!(
         pending.contains("1: [ ] A task"),
         "unexpected list: {}",
@@ -297,7 +297,7 @@ fn mcp_e2e_bulk_operations_and_filters() {
         pending
     );
 
-    let completed = mcp.call_tool_text("tui_todo_list", json!({ "status": "completed" }));
+    let completed = mcp.call_tool_text("quicktodo_list", json!({ "status": "completed" }));
     assert!(
         completed.contains("2: [x] B task"),
         "unexpected list: {}",
@@ -314,10 +314,10 @@ fn mcp_e2e_bulk_operations_and_filters() {
         completed
     );
 
-    let deleted = mcp.call_tool_text("tui_todo_delete_multiple", json!({ "numbers": [3, 4, 5] }));
+    let deleted = mcp.call_tool_text("quicktodo_delete_multiple", json!({ "numbers": [3, 4, 5] }));
     assert_eq!(deleted, "Deleted 3 task(s).");
 
-    let list_after = mcp.call_tool_text("tui_todo_list", json!({}));
+    let list_after = mcp.call_tool_text("quicktodo_list", json!({}));
     assert!(
         list_after.contains("1: [ ] A task"),
         "unexpected list: {}",
@@ -350,7 +350,7 @@ fn mcp_e2e_bulk_operations_and_filters() {
 
 #[test]
 fn mcp_rejects_oversized_input_and_recovers_for_next_request() {
-    let dir = common::unique_temp_dir("tui-todo-mcp-limit");
+    let dir = common::unique_temp_dir("quicktodo-mcp-limit");
     let mut mcp = McpHarness::spawn(&dir);
     writeln!(mcp.stdin, "{}", "x".repeat(2 * 1_048_576)).unwrap();
     mcp.stdin.flush().unwrap();
@@ -365,17 +365,17 @@ fn mcp_rejects_oversized_input_and_recovers_for_next_request() {
 
 #[test]
 fn mcp_init_switches_from_global_to_local_in_same_process() {
-    let dir = common::unique_temp_dir("tui-todo-mcp-init");
+    let dir = common::unique_temp_dir("quicktodo-mcp-init");
     let mut mcp = McpHarness::spawn(&dir);
     // Resolve and cache the global path without writing to the real Windows home.
     // Windows home discovery does not honor HOME or USERPROFILE overrides.
-    let _ = mcp.call_tool("tui_todo_list", json!({}));
-    let local_dir = dir.join(".tui-todo");
+    let _ = mcp.call_tool("quicktodo_list", json!({}));
+    let local_dir = dir.join(".quicktodo");
     std::fs::create_dir(&local_dir).unwrap();
     let task = dir.file_name().unwrap().to_string_lossy();
     std::fs::write(local_dir.join("todos.md"), format!("- [ ] {task}\n")).unwrap();
-    mcp.call_tool_text("tui_todo_init", json!({}));
-    let list = mcp.call_tool_text("tui_todo_list", json!({}));
+    mcp.call_tool_text("quicktodo_init", json!({}));
+    let list = mcp.call_tool_text("quicktodo_list", json!({}));
     assert!(
         list.contains(task.as_ref()),
         "init must switch to local storage"

@@ -34,4 +34,4 @@ When ready to publish the crate, run the following command.
 cargo publish --locked
 ```
 
-Check installation with `cargo install --locked tui-todo` in a clean environment and verify `tui-todo --help` and the README examples.
+Check installation with `cargo install --locked quicktodo` in a clean environment and verify `quicktodo --help` and the README examples.

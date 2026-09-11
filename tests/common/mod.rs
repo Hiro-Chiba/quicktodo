@@ -24,12 +24,12 @@ pub fn unique_temp_dir(prefix: &str) -> PathBuf {
 }
 
 pub fn run_ok(cwd: &Path, args: &[&str]) -> String {
-    let exe = env!("CARGO_BIN_EXE_tui-todo");
+    let exe = env!("CARGO_BIN_EXE_quicktodo");
     let output = Command::new(exe)
         .args(args)
         .current_dir(cwd)
         .output()
-        .expect("failed to run tui-todo");
+        .expect("failed to run quicktodo");
 
     assert!(
         output.status.success(),

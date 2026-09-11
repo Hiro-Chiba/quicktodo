@@ -16,7 +16,7 @@ static CACHED_STORAGE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024; // 10MB
 
-pub(crate) const STORAGE_DIR_NAME: &str = ".tui-todo";
+pub(crate) const STORAGE_DIR_NAME: &str = ".quicktodo";
 pub(crate) const STORAGE_FILENAME: &str = "todos.md";
 
 #[cfg(unix)]
@@ -51,8 +51,8 @@ fn resolve_storage_path() -> io::Result<PathBuf> {
 
 /// ストレージパスを取得（ローカル優先、グローバルフォールバック）
 ///
-/// 1. カレントディレクトリに `.tui-todo/` があればローカル
-/// 2. なければ `~/.tui-todo/` をグローバルとして使用
+/// 1. カレントディレクトリに `.quicktodo/` があればローカル
+/// 2. なければ `~/.quicktodo/` をグローバルとして使用
 pub(crate) fn get_storage_path() -> io::Result<PathBuf> {
     #[cfg(test)]
     if let Some(path) = TEST_STORAGE_PATH.with(|p| p.borrow().clone()) {
@@ -70,7 +70,7 @@ pub(crate) fn get_storage_path() -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// カレントディレクトリに `.tui-todo/` を作成してローカルストレージを初期化する
+/// カレントディレクトリに `.quicktodo/` を作成してローカルストレージを初期化する
 pub(crate) fn init_local() -> io::Result<PathBuf> {
     let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
     fs::create_dir_all(&local_dir)?;
@@ -311,7 +311,7 @@ impl StorageGuard {
             .expect("system time before unix epoch")
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "tui-todo-{}-{}-{}-{}",
+            "quicktodo-{}-{}-{}-{}",
             prefix,
             std::process::id(),
             nanos,

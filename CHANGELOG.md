@@ -22,6 +22,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Rename the project, executable, and MCP server to quicktodo.
+
 - Consolidate manual CI into essential checks, lint workflow shell scripts, and make cross-platform and minimum-Rust tests optional.
 
 - Keep the task list expanded during normal use, showing input only when adding or editing.
@@ -53,5 +55,5 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Added
 - Terminal TUI for managing todos
 - CLI commands: `add`, `list`, `done`, `delete`, `clear`, `init`, `path`
-- MCP server mode (`tui-todo mcp`) for AI tool integration
-- Local-first storage strategy (`./.tui-todo/todos.md` with home fallback)
+- MCP server mode (`quicktodo mcp`) for AI tool integration
+- Local-first storage strategy (`./.quicktodo/todos.md` with home fallback)

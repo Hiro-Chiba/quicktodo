@@ -7,14 +7,14 @@ use serde_json::{json, Value};
 
 #[test]
 fn main_dispatches_to_cli_command() {
-    let dir = common::unique_temp_dir("tui-todo-main-e2e");
-    let exe = env!("CARGO_BIN_EXE_tui-todo");
+    let dir = common::unique_temp_dir("quicktodo-main-e2e");
+    let exe = env!("CARGO_BIN_EXE_quicktodo");
 
     let init = Command::new(exe)
         .arg("init")
         .current_dir(&dir)
         .output()
-        .expect("failed to run tui-todo init");
+        .expect("failed to run quicktodo init");
     assert!(
         init.status.success(),
         "stdout: {}\nstderr: {}",
@@ -26,7 +26,7 @@ fn main_dispatches_to_cli_command() {
         .arg("list")
         .current_dir(&dir)
         .output()
-        .expect("failed to run tui-todo list");
+        .expect("failed to run quicktodo list");
 
     assert!(
         output.status.success(),
@@ -42,8 +42,8 @@ fn main_dispatches_to_cli_command() {
 
 #[test]
 fn main_dispatches_to_mcp_server() {
-    let dir = common::unique_temp_dir("tui-todo-main-e2e");
-    let exe = env!("CARGO_BIN_EXE_tui-todo");
+    let dir = common::unique_temp_dir("quicktodo-main-e2e");
+    let exe = env!("CARGO_BIN_EXE_quicktodo");
 
     let mut child = Command::new(exe)
         .arg("mcp")
@@ -79,7 +79,7 @@ fn main_dispatches_to_mcp_server() {
     let response: Value = serde_json::from_str(&line).expect("invalid json response");
     assert_eq!(response["jsonrpc"], json!("2.0"));
     assert_eq!(response["id"], json!(1));
-    assert_eq!(response["result"]["serverInfo"]["name"], json!("tui-todo"));
+    assert_eq!(response["result"]["serverInfo"]["name"], json!("quicktodo"));
 
     drop(stdin);
     let status = child.wait().expect("failed to wait process");

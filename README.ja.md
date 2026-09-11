@@ -1,4 +1,4 @@
-# tui-todo
+# quicktodo
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -11,8 +11,8 @@
 Rust 1.90以降が必要です。Linux・macOS・Windowsに対応しています。
 
 ```bash
-git clone https://github.com/Hiro-Chiba/tui-todo.git
-cd tui-todo
+git clone https://github.com/Hiro-Chiba/quicktodo.git
+cd quicktodo
 cargo install --locked --path .
 ```
 
@@ -21,14 +21,14 @@ cargo install --locked --path .
 ## 使い方
 
 ```bash
-tui-todo                  # TUIを開く
-tui-todo add "ドキュメントを書く" # タスクを追加
-tui-todo list             # 一覧
-tui-todo done 1           # 1番を完了にする
-tui-todo delete 1         # 1番を削除
-tui-todo clear            # 全削除（確認あり）
-tui-todo init             # このディレクトリでローカル保存を使う
-tui-todo path             # 保存先を表示
+quicktodo                  # TUIを開く
+quicktodo add "ドキュメントを書く" # タスクを追加
+quicktodo list             # 一覧
+quicktodo done 1           # 1番を完了にする
+quicktodo delete 1         # 1番を削除
+quicktodo clear            # 全削除（確認あり）
+quicktodo init             # このディレクトリでローカル保存を使う
+quicktodo path             # 保存先を表示
 ```
 
 ## キー操作
@@ -55,19 +55,19 @@ tui-todo path             # 保存先を表示
 
 ## 保存先
 
-通常は `~/.tui-todo/todos.md` に保存します。`tui-todo init` を実行すると、代わりに `./.tui-todo/todos.md` を使います。確認するのはカレントディレクトリだけで、親は探索しません。タスク番号は一覧の位置で、削除や並べ替えによって変わります。
+通常は `~/.quicktodo/todos.md` に保存します。`quicktodo init` を実行すると、代わりに `./.quicktodo/todos.md` を使います。確認するのはカレントディレクトリだけで、親は探索しません。タスク番号は一覧の位置で、削除や並べ替えによって変わります。
 
-Markdownのチェックボックスと、重要マーク `[!]` を使う専用ファイルです。タスク以外の文章は保存時に失われます。tui-todo同士の書き込みは調整されますが、保存中に外部エディタで同時編集することは避けてください。
+Markdownのチェックボックスと、重要マーク `[!]` を使う専用ファイルです。タスク以外の文章は保存時に失われます。quicktodo同士の書き込みは調整されますが、保存中に外部エディタで同時編集することは避けてください。
 
 ## MCP
 
-`tui-todo mcp` をstdioサーバーとして起動します。JSON形式の設定を使うクライアントでは、次のサーバー設定を追加します。
+`quicktodo mcp` をstdioサーバーとして起動します。JSON形式の設定を使うクライアントでは、次のサーバー設定を追加します。
 
 ```json
 {
   "mcpServers": {
-    "tui-todo": {
-      "command": "tui-todo",
+    "quicktodo": {
+      "command": "quicktodo",
       "args": ["mcp"]
     }
   }

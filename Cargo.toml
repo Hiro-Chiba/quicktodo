@@ -1,14 +1,14 @@
 [package]
-name = "tui-todo"
+name = "quicktodo"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.90.0"
 description = "Small terminal task manager with Markdown storage, a TUI, CLI, and MCP server"
 authors = ["Hiro-Chiba"]
 license = "MIT"
-repository = "https://github.com/Hiro-Chiba/tui-todo"
-homepage = "https://github.com/Hiro-Chiba/tui-todo"
-documentation = "https://github.com/Hiro-Chiba/tui-todo#readme"
+repository = "https://github.com/Hiro-Chiba/quicktodo"
+homepage = "https://github.com/Hiro-Chiba/quicktodo"
+documentation = "https://github.com/Hiro-Chiba/quicktodo#readme"
 readme = "README.md"
 exclude = ["rust-toolchain.toml"]
 keywords = ["tui", "todo", "cli", "mcp", "terminal"]

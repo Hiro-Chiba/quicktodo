@@ -1,8 +1,8 @@
-# tui-todo
+# quicktodo
 
 ## Overview
 
-tui-todo is a small Rust terminal todo list with a TUI, CLI, and MCP server.
+quicktodo is a small Rust terminal todo list with a TUI, CLI, and MCP server.
 
 ## Docs
 

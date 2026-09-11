@@ -61,8 +61,11 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .expect("system time before unix epoch")
             .as_nanos();
-        let dir =
-            std::env::temp_dir().join(format!("tui-todo-watcher-{}-{}", std::process::id(), nanos));
+        let dir = std::env::temp_dir().join(format!(
+            "quicktodo-watcher-{}-{}",
+            std::process::id(),
+            nanos
+        ));
         std::fs::create_dir_all(&dir).expect("failed to create temp dir");
         dir
     }
@@ -70,7 +73,7 @@ mod tests {
     #[test]
     fn start_watcher_creates_parent_directory() {
         let base = unique_temp_dir();
-        let path = base.join(".tui-todo").join("todos.md");
+        let path = base.join(".quicktodo").join("todos.md");
         assert!(!path.parent().expect("has parent").exists());
 
         let (tx, _rx) = mpsc::sync_channel(1);

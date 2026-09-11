@@ -1,6 +1,6 @@
 # Architecture
 
-`tui-todo` is a single synchronous Rust executable. Running without a subcommand opens the TUI. CLI commands and the newline-delimited JSON-RPC MCP server use the same task storage. There is no database, network client, or runtime daemon.
+`quicktodo` is a single synchronous Rust executable. Running without a subcommand opens the TUI. CLI commands and the newline-delimited JSON-RPC MCP server use the same task storage. There is no database, network client, or runtime daemon.
 
 ## Code map
 
@@ -17,11 +17,11 @@
 
 ## Storage contract
 
-The current directory's `.tui-todo` directory takes priority over the home directory's `.tui-todo`. Parent directories are not searched. `init` creates local storage and `path` reports the selected file.
+The current directory's `.quicktodo` directory takes priority over the home directory's `.quicktodo`. Parent directories are not searched. `init` creates local storage and `path` reports the selected file.
 
 Tasks use Markdown checkboxes. An optional `[!]` marker records importance. Literal task text beginning with that marker or a backslash is escaped when saved. This is a dedicated task format, not a general Markdown editor. Saving rewrites the task list and does not preserve arbitrary surrounding prose. Task numbers are one-based list positions rather than permanent identifiers.
 
-The TUI retains its own editable state and checks for external changes before saving. CLI and MCP operations reload tasks before modifying them. Storage owns validation of the file and replacement of its contents. File locks coordinate writes between tui-todo processes. These locks are advisory, so external editors do not necessarily respect them; avoid editing the file while another process is saving. Conflict detection uses modification times, so edits preserving the timestamp cannot be detected. Tests cover simultaneous processes, deletion, and external edits.
+The TUI retains its own editable state and checks for external changes before saving. CLI and MCP operations reload tasks before modifying them. Storage owns validation of the file and replacement of its contents. File locks coordinate writes between quicktodo processes. These locks are advisory, so external editors do not necessarily respect them; avoid editing the file while another process is saving. Conflict detection uses modification times, so edits preserving the timestamp cannot be detected. Tests cover simultaneous processes, deletion, and external edits.
 
 ## Performance and scope
 

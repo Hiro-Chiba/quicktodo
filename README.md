@@ -1,4 +1,4 @@
-# tui-todo
+# quicktodo
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -11,8 +11,8 @@ A small terminal todo list with keyboard controls, Markdown storage, and an MCP 
 Requires Rust 1.90 or later. Supports Linux, macOS, and Windows.
 
 ```bash
-git clone https://github.com/Hiro-Chiba/tui-todo.git
-cd tui-todo
+git clone https://github.com/Hiro-Chiba/quicktodo.git
+cd quicktodo
 cargo install --locked --path .
 ```
 
@@ -21,14 +21,14 @@ Add `--no-default-features` to omit file watching and its dependencies. External
 ## Usage
 
 ```bash
-tui-todo                  # Open the TUI
-tui-todo add "Write docs" # Add a task
-tui-todo list             # List tasks
-tui-todo done 1           # Mark task 1 completed
-tui-todo delete 1         # Delete task 1
-tui-todo clear            # Delete all, with confirmation
-tui-todo init             # Use local storage in this directory
-tui-todo path             # Show the storage path
+quicktodo                  # Open the TUI
+quicktodo add "Write docs" # Add a task
+quicktodo list             # List tasks
+quicktodo done 1           # Mark task 1 completed
+quicktodo delete 1         # Delete task 1
+quicktodo clear            # Delete all, with confirmation
+quicktodo init             # Use local storage in this directory
+quicktodo path             # Show the storage path
 ```
 
 ## Keybindings
@@ -55,19 +55,19 @@ While editing, left/right and `Home`/`End` move the cursor, `Backspace`/`Delete`
 
 ## Storage
 
-Tasks live in `~/.tui-todo/todos.md`. Run `tui-todo init` to use `./.tui-todo/todos.md` instead. Only the current directory is checked, not its parents. Task numbers are list positions and change after deletion or reordering.
+Tasks live in `~/.quicktodo/todos.md`. Run `quicktodo init` to use `./.quicktodo/todos.md` instead. Only the current directory is checked, not its parents. Task numbers are list positions and change after deletion or reordering.
 
-The file uses Markdown checkboxes and an optional `[!]` importance marker. It is a dedicated task file; unrelated prose is discarded on save. Writes are coordinated between tui-todo processes. Avoid editing the file externally while another process saves.
+The file uses Markdown checkboxes and an optional `[!]` importance marker. It is a dedicated task file; unrelated prose is discarded on save. Writes are coordinated between quicktodo processes. Avoid editing the file externally while another process saves.
 
 ## MCP
 
-Run `tui-todo mcp` as a stdio server. For clients using JSON configuration, add this server entry.
+Run `quicktodo mcp` as a stdio server. For clients using JSON configuration, add this server entry.
 
 ```json
 {
   "mcpServers": {
-    "tui-todo": {
-      "command": "tui-todo",
+    "quicktodo": {
+      "command": "quicktodo",
       "args": ["mcp"]
     }
   }

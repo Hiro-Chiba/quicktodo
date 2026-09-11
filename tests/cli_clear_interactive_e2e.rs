@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 fn run_with_input(cwd: &Path, args: &[&str], input: &str) -> String {
-    let exe = env!("CARGO_BIN_EXE_tui-todo");
+    let exe = env!("CARGO_BIN_EXE_quicktodo");
     let mut child = Command::new(exe)
         .args(args)
         .current_dir(cwd)
@@ -14,7 +14,7 @@ fn run_with_input(cwd: &Path, args: &[&str], input: &str) -> String {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("failed to start tui-todo");
+        .expect("failed to start quicktodo");
 
     if let Some(mut stdin) = child.stdin.take() {
         stdin
@@ -36,7 +36,7 @@ fn run_with_input(cwd: &Path, args: &[&str], input: &str) -> String {
 
 #[test]
 fn clear_interactive_cancel_and_confirm_flow() {
-    let dir = unique_temp_dir("tui-todo-clear-e2e");
+    let dir = unique_temp_dir("quicktodo-clear-e2e");
 
     run_ok(&dir, &["init"]);
     run_ok(&dir, &["add", "task one"]);
@@ -66,10 +66,10 @@ fn clear_interactive_cancel_and_confirm_flow() {
 #[test]
 fn clear_rejects_changes_made_while_waiting_for_confirmation() {
     use std::io::Read;
-    let dir = unique_temp_dir("tui-todo-clear-conflict");
+    let dir = unique_temp_dir("quicktodo-clear-conflict");
     run_ok(&dir, &["init"]);
     run_ok(&dir, &["add", "original"]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tui-todo"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_quicktodo"))
         .arg("clear")
         .current_dir(&dir)
         .stdin(Stdio::piped())

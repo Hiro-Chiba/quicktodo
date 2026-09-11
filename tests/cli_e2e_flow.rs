@@ -4,7 +4,7 @@ use common::{run_ok, unique_temp_dir};
 
 #[test]
 fn cli_e2e_basic_flow() {
-    let dir = unique_temp_dir("tui-todo-e2e");
+    let dir = unique_temp_dir("quicktodo-e2e");
 
     run_ok(&dir, &["init"]);
 
@@ -35,11 +35,11 @@ fn cli_e2e_basic_flow() {
 #[test]
 fn parallel_adds_preserve_every_successful_write() {
     use std::process::{Command, Stdio};
-    let dir = unique_temp_dir("tui-todo-parallel");
+    let dir = unique_temp_dir("quicktodo-parallel");
     run_ok(&dir, &["init"]);
     let children: Vec<_> = (0..24)
         .map(|i| {
-            Command::new(env!("CARGO_BIN_EXE_tui-todo"))
+            Command::new(env!("CARGO_BIN_EXE_quicktodo"))
                 .args(["add", &format!("task-{i}")])
                 .current_dir(&dir)
                 .stdout(Stdio::piped())
