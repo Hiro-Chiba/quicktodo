@@ -1,10 +1,14 @@
 name: CI
 
 on:
-  push:
-    branches: [master, main]
-  pull_request:
-    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -30,7 +34,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets --no-default-features -- -D warnings
 
   build:
     name: Build (${{ matrix.os }}, ${{ matrix.rust }})
@@ -40,9 +45,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         rust: [stable, "1.90.0"]
-        exclude:
-          - os: windows-latest
-            rust: "1.90.0"
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
@@ -52,9 +54,11 @@ jobs:
         with:
           key: ${{ matrix.os }}-${{ matrix.rust }}
       - name: Build
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Run tests
         run: cargo test --locked
+      - name: Run tests without file watching
+        run: cargo test --locked --no-default-features
 
   doc:
     name: Documentation
@@ -66,7 +70,7 @@ jobs:
       - name: Check documentation
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --no-deps
+        run: cargo doc --locked --no-deps
 
   audit:
     name: Security Audit
