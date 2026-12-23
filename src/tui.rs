@@ -28,15 +28,13 @@ use crate::watcher::{self, WatcherEvent};
 #[cfg(feature = "watch")]
 const IDLE_POLL_MS: u64 = 250;
 
-/// パニックフックが既にインストールされたかどうかを追跡
 static PANIC_HOOK_INSTALLED: Once = Once::new();
 
-/// パニック時にターミナル状態を復元するフックを設定する
+/// Restores the terminal before a panic message is printed.
 fn install_panic_hook() {
     PANIC_HOOK_INSTALLED.call_once(|| {
         let original_hook = panic::take_hook();
         panic::set_hook(Box::new(move |panic_info| {
-            // ターミナル状態を復元
             let _ = disable_raw_mode();
             let _ = execute!(
                 io::stdout(),
@@ -46,7 +44,6 @@ fn install_panic_hook() {
             );
             let _ = io::stdout().flush();
 
-            // 元のパニックハンドラを呼び出してスタックトレースを表示
             original_hook(panic_info);
         }));
     });
@@ -147,7 +144,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> anyhow::Res
 }
 
 fn handle_key(app: &mut App, key: &KeyEvent) {
-    // Ctrl+C で正常終了（どのモードでも有効）
+    // Ctrl+C quits from every mode.
     if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
         app.quit();
         return;
@@ -165,7 +162,6 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         app.needs_redraw = true;
     }
 
-    // 競合ダイアログが表示されている場合は専用の入力処理
     if app.conflict_detected {
         match code {
             KeyCode::Char('l') => app.resolve_conflict_keep_local(),
@@ -190,7 +186,7 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
         return;
     }
 
-    // 詳細表示中はタスク操作を止め、スクロールと終了だけを受け付ける
+    // Only scrolling and closing work here, so hidden tasks cannot change.
     if app.show_detail {
         match code {
             KeyCode::Esc | KeyCode::Char('v') | KeyCode::Char('q') => app.show_detail = false,
@@ -259,7 +255,6 @@ fn handle_key(app: &mut App, key: &KeyEvent) {
 }
 
 fn handle_mouse(app: &mut App, mouse: &MouseEvent) {
-    // Adding/Editing モード、conflict/detail表示中は無視
     if !matches!(app.input_mode, InputMode::Normal)
         || app.conflict_detected
         || app.show_detail

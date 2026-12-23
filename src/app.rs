@@ -46,7 +46,6 @@ pub struct App {
 }
 
 impl App {
-    /// ストレージからタスクを読み込んでアプリケーション状態を初期化する
     pub fn new() -> Self {
         let (todos, mtime, load_error) = match storage::load_todos() {
             Ok((todos, mtime)) => (todos, mtime, None),
@@ -136,7 +135,6 @@ impl App {
         }
     }
 
-    /// 選択中のタスクの完了状態をトグルして保存する
     pub fn toggle_selected(&mut self) {
         if self.list_state.selected().is_none() {
             return;
@@ -155,7 +153,6 @@ impl App {
         }
     }
 
-    /// 選択中のタスクの重要フラグをトグルして保存する
     pub fn toggle_selected_important(&mut self) {
         if self.list_state.selected().is_none() {
             return;
@@ -173,7 +170,6 @@ impl App {
         }
     }
 
-    /// 選択中のタスクを削除して保存する
     pub fn delete_selected(&mut self) {
         if self.list_state.selected().is_none() {
             return;
@@ -202,7 +198,6 @@ impl App {
         }
     }
 
-    /// タスク追加モードに入り、入力バッファをクリアする
     pub fn start_adding(&mut self) {
         self.drag = None;
         self.input_mode = InputMode::Adding;
@@ -211,7 +206,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// タスク追加をキャンセルして通常モードに戻る
     pub fn cancel_adding(&mut self) {
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
@@ -219,7 +213,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// 入力バッファの内容でタスクを追加し、通常モードに戻る
     pub fn confirm_adding(&mut self) {
         if self.todos.len() >= crate::todo::MAX_TODOS {
             self.save_error = Some("Task limit reached".into());
@@ -245,12 +238,11 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// 入力バッファに文字を追加する（最大文字数制限あり）
     pub fn input_char(&mut self, c: char) {
         if c.is_control() {
             return;
         }
-        // Fast path: バイト長 < MAX なら文字数も必ず MAX 未満（1文字 ≥ 1バイト）
+        // Fast path. Every character is at least one byte, so a short buffer always has room.
         if self.input_buffer.len() < crate::todo::MAX_TEXT_LENGTH
             || self.input_buffer.chars().count() < crate::todo::MAX_TEXT_LENGTH
         {
@@ -260,7 +252,6 @@ impl App {
         }
     }
 
-    /// カーソル直前の1文字を削除する
     pub fn input_backspace(&mut self) {
         if self.input_cursor > 0 {
             let end = self.input_cursor;
@@ -303,7 +294,6 @@ impl App {
         self.input_cursor = self.input_buffer.len();
     }
 
-    /// タスク編集モードに入り、選択中タスクのテキストを入力バッファにコピーする
     pub fn start_editing(&mut self) {
         if self.list_state.selected().is_none() {
             return;
@@ -317,7 +307,6 @@ impl App {
         }
     }
 
-    /// 入力バッファの内容でタスクテキストを更新し、通常モードに戻る
     pub fn confirm_editing(&mut self) {
         if !self.input_buffer.trim().is_empty() {
             if let Err(error) = crate::service::validate_text(self.input_buffer.trim()) {
@@ -339,7 +328,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// タスク編集をキャンセルして通常モードに戻る
     pub fn cancel_editing(&mut self) {
         self.input_mode = InputMode::Normal;
         self.input_buffer.clear();
@@ -347,7 +335,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// 詳細ポップアップの表示/非表示をトグルする
     pub fn toggle_detail(&mut self) {
         if self.list_state.selected().is_none() {
             return;
@@ -418,9 +405,9 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// マウスY座標からタスクインデックスに変換する
+    /// Maps a mouse row to a task index.
     pub fn hit_test(&self, row: u16) -> Option<usize> {
-        // list_areaのボーダー（上1行）を考慮
+        // Skip the top border.
         let content_start = self.list_area.y + 1;
         let content_end = self.list_area.y + self.list_area.height.saturating_sub(1);
         if row < content_start || row >= content_end {
@@ -435,13 +422,11 @@ impl App {
         }
     }
 
-    /// アプリケーションの終了フラグを立てる
     pub fn quit(&mut self) {
         self.should_quit = true;
         self.needs_redraw = true;
     }
 
-    /// ストレージからタスクを再読み込みして表示を更新する
     pub fn reload(&mut self) {
         self.status_message = None;
         match storage::load_todos() {
@@ -526,10 +511,9 @@ impl App {
         }
     }
 
-    /// ローカル変更を優先して競合を解決する
+    /// Overwrites the file with the tasks on screen.
     pub fn resolve_conflict_keep_local(&mut self) {
         self.status_message = None;
-        // ローカル変更を優先して強制保存
         match storage::save_todos(&self.todos) {
             Ok(mtime) => {
                 self.last_modified = mtime;
@@ -542,9 +526,8 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// ファイルから再読み込みして競合を解決する
+    /// Discards the tasks on screen.
     pub fn resolve_conflict_reload(&mut self) {
-        // ファイルから再読み込み（ローカル変更を破棄）
         self.reload();
         self.needs_redraw = true;
     }
@@ -1017,7 +1000,7 @@ mod tests {
     #[test]
     fn input_char_limits_by_char_count_not_bytes() {
         let mut app = make_app_with(vec![], 0);
-        // 日本語文字（3バイト/文字）をMAX_TEXT_LENGTH個まで入力可能であること
+        // Three-byte characters must count as one each.
         for _ in 0..crate::todo::MAX_TEXT_LENGTH {
             app.input_char('あ');
         }
@@ -1025,7 +1008,6 @@ mod tests {
             app.input_buffer.chars().count(),
             crate::todo::MAX_TEXT_LENGTH
         );
-        // MAX_TEXT_LENGTH+1文字目は拒否される
         app.input_char('い');
         assert_eq!(
             app.input_buffer.chars().count(),

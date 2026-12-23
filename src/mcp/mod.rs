@@ -86,7 +86,7 @@ pub fn run() -> anyhow::Result<()> {
             parse_request(&line)
         };
 
-        // 通知（idなし）の場合はレスポンスを返さない
+        // Notifications have no ID and must not be answered.
         if let Some(response) = response {
             serde_json::to_writer(&mut stdout, &response)?;
             stdout.write_all(b"\n")?;
@@ -136,17 +136,14 @@ fn handle_request(request: JsonRpcRequest) -> Option<JsonRpcResponse> {
             "Invalid Request".to_string(),
         ));
     }
-    // 通知（idなし）かリクエスト（idあり）かを判定
     let is_notification = request.id.is_none();
     let id = request.id.unwrap_or(Value::Null);
 
-    // 通知の処理（レスポンス不要）
     if is_notification {
-        // notifications/* や unknown な通知は無視（エラーを返さない）
+        // Unknown notifications are ignored, because JSON-RPC allows no error reply.
         return None;
     }
 
-    // リクエストの処理（レスポンス必要）
     let result = match request.method.as_str() {
         "initialize" => handle_initialize(),
         "ping" => Ok(json!({})),

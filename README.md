@@ -10,7 +10,7 @@
 
 Keyboard controls, a plain Markdown file, and an MCP server, so you and your AI agent can share one list.
 
-[日本語](README.ja.md) · [Changelog](CHANGELOG.md) · [Architecture](docs/architecture.md)
+[日本語](README_ja.md) · [User guide](docs/usage.md) · [Changelog](CHANGELOG.md)
 
 ## Install
 
@@ -82,7 +82,7 @@ quicktodo clear             # Delete all, with confirmation
 }
 ```
 
-The client can add, list, edit, complete, delete, and reorder tasks. Start the server in your project directory to use that project's list.
+The client can add, list, edit, complete, delete, and reorder tasks. See [every tool](docs/usage.md#mcp-tools). Start the server in your project directory to use that project's list.
 
 ## Where tasks live
 
@@ -100,9 +100,9 @@ You can edit the file by hand, with a few limits.
 - quicktodo processes coordinate their writes, but other editors do not. Avoid saving from both at the same moment.
 - Symbolic links inside a project are refused, so a cloned repository cannot redirect your writes. To keep your global list elsewhere, link the `~/.quicktodo` directory.
 
-## Development
+## Contributing
 
-The core is kept small on purpose. Fixes, data safety, and compatibility come before new commands.
+Bug fixes and improvements to data safety and compatibility are welcome. Open an [issue](https://github.com/Hiro-Chiba/quicktodo/issues) or send a [pull request](https://github.com/Hiro-Chiba/quicktodo/pulls). The core is kept small on purpose, so please open an issue before adding a new command.
 
 ```bash
 cargo fmt --all -- --check

@@ -71,7 +71,7 @@ jobs:
           COPYFILE_DISABLE: 1
         run: |
           cd target/${{ matrix.target }}/release
-          tar czf ../../../quicktodo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }} quicktodo -C ../../.. LICENSE README.md README.ja.md
+          tar czf ../../../quicktodo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }} quicktodo -C ../../.. LICENSE README.md README_ja.md
           cd ../../..
 
       - name: Create archive (Windows)
@@ -79,7 +79,7 @@ jobs:
         shell: pwsh
         run: |
           cd target/${{ matrix.target }}/release
-          Compress-Archive -Path quicktodo.exe, ../../../LICENSE, ../../../README.md, ../../../README.ja.md -DestinationPath ../../../quicktodo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
+          Compress-Archive -Path quicktodo.exe, ../../../LICENSE, ../../../README.md, ../../../README_ja.md -DestinationPath ../../../quicktodo-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
           cd ../../..
 
       - name: Upload artifact

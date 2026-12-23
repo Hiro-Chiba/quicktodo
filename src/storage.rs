@@ -56,27 +56,22 @@ fn check_local_dir(local_dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// ストレージパスを解決（内部用）
 fn resolve_storage_path() -> io::Result<PathBuf> {
     let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
 
     check_local_dir(&local_dir)?;
 
-    // ローカルディレクトリが存在すればローカルを使用
     if local_dir.exists() {
         return Ok(local_dir.join(STORAGE_FILENAME));
     }
 
-    // グローバルにフォールバック
     let home = dirs::home_dir()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Home directory not found"))?;
     Ok(home.join(STORAGE_DIR_NAME).join(STORAGE_FILENAME))
 }
 
-/// ストレージパスを取得（ローカル優先、グローバルフォールバック）
-///
-/// 1. カレントディレクトリに `.quicktodo/` があればローカル
-/// 2. なければ `~/.quicktodo/` をグローバルとして使用
+/// Returns the local file when the current directory has `.quicktodo/`, and the
+/// one in the home directory otherwise. The first answer is cached.
 pub(crate) fn get_storage_path() -> io::Result<PathBuf> {
     #[cfg(test)]
     if let Some(path) = TEST_STORAGE_PATH.with(|p| p.borrow().clone()) {
@@ -94,7 +89,7 @@ pub(crate) fn get_storage_path() -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// カレントディレクトリに `.quicktodo/` を作成してローカルストレージを初期化する
+/// Creates local storage and switches this process to it.
 pub(crate) fn init_local() -> io::Result<PathBuf> {
     let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
     check_local_dir(&local_dir)?;
@@ -108,7 +103,6 @@ pub(crate) fn init_local() -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// ストレージファイルの最終更新時刻を取得する
 pub(crate) fn get_modified_time() -> io::Result<Option<SystemTime>> {
     let path = get_storage_path()?;
     match fs::metadata(&path) {
@@ -142,7 +136,6 @@ fn check_file_size(metadata: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
-/// ストレージからタスク一覧とタイムスタンプを読み込む
 pub(crate) fn load_todos() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     let path = get_storage_path()?;
     let file = match fs::File::open(&path) {
@@ -162,7 +155,6 @@ pub(crate) fn load_todos() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
     Ok((todos, mtime))
 }
 
-/// ストレージディレクトリを作成し権限を設定
 fn ensure_storage_dir(path: &Path) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -618,7 +610,6 @@ not-a-task line
     fn load_todos_rejects_oversized_file() {
         let guard = StorageGuard::new("storage-oversize");
         let path = get_storage_path().expect("path");
-        // MAX_FILE_SIZE + 1 バイトのファイルを作成
         fs::File::create(&path)
             .unwrap()
             .set_len(MAX_FILE_SIZE + 1)

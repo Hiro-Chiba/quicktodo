@@ -35,6 +35,6 @@ On macOS arm64 with Rust 1.98, the 2026-09-12 JST measurements reduced the defau
 
 ## Verification
 
-Run the commands in [README.md](../README.md#development). Integration tests run the real binary with isolated storage. `tests/terminal_e2e.py` drives the TUI in a pseudo terminal and checks saved files, live reloads, and terminal cleanup.
+Run the commands in [README.md](../README.md#contributing). Integration tests run the real binary with isolated storage. `tests/terminal_e2e.py` drives the TUI in a pseudo terminal and checks saved files, live reloads, and terminal cleanup.
 
 CI runs for pull requests and pushes to `main`. It covers lint, tests, documentation, the minimum Rust version, and the dependency audit on Linux, and repeats lint and tests on macOS and Windows. Changes limited to documentation or assets are skipped. The audit also runs every Monday. The release workflow tests every platform again.
