@@ -2,7 +2,7 @@
 
 **ターミナルから離れずに使える、小さなTodoリスト。**
 
-![タスクの追加、重要マーク、並べ替え、完了、絞り込み、削除の取り消し](assets/demo.gif)
+![タスクの完了と解除、追加、重要マーク、並べ替え、編集、絞り込み、削除と取り消し](assets/demo.gif)
 
 [![CI](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -41,6 +41,13 @@ macOS・Linux・Windowsで動きます。`--no-default-features` を付けると
 
 マウスでの選択と、ドラッグでの並べ替えもできます。変更はすぐに保存されます。
 
+<details>
+<summary>全文表示と操作一覧</summary>
+
+![長いタスクの全文を読み、操作一覧を開く様子](assets/details.gif)
+
+</details>
+
 シェルからも同じリストを扱えます。
 
 ```bash
@@ -50,6 +57,13 @@ quicktodo done 1
 quicktodo delete 1
 quicktodo clear             # 確認のうえ全削除
 ```
+
+<details>
+<summary>シェルでの操作例</summary>
+
+![シェルからタスクを追加、完了、削除、一覧表示する様子](assets/cli.gif)
+
+</details>
 
 ## AIエージェントと共有する
 

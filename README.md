@@ -2,7 +2,7 @@
 
 **A small todo list that stays in your terminal.**
 
-![Adding, prioritizing, reordering, completing, filtering, and restoring tasks](assets/demo.gif)
+![Completing, reopening, adding, prioritizing, reordering, editing, filtering, deleting, and restoring tasks](assets/demo.gif)
 
 [![CI](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -41,6 +41,13 @@ Run `quicktodo` to open the list.
 
 You can also select tasks with the mouse and drag them to reorder. Every change is saved immediately.
 
+<details>
+<summary>Full text and the list of every control</summary>
+
+![Reading a long task in full, then opening the help](assets/details.gif)
+
+</details>
+
 The same list works from the shell.
 
 ```bash
@@ -50,6 +57,13 @@ quicktodo done 1
 quicktodo delete 1
 quicktodo clear             # Delete all, with confirmation
 ```
+
+<details>
+<summary>Shell commands in action</summary>
+
+![Adding, completing, deleting, and listing tasks from the shell](assets/cli.gif)
+
+</details>
 
 ## Share it with an AI agent
 

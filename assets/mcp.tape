@@ -12,10 +12,10 @@ Set WindowBar Colorful
 Set Framerate 30
 Set CursorBlink false
 Set Theme "Catppuccin Mocha"
-Env NO_COLOR ""
-Env COLORTERM "truecolor"
 Set Height 760
 Set TypingSpeed 45ms
+Env NO_COLOR ""
+Env COLORTERM "truecolor"
 
 Hide
 Type@1ms `source assets/demo-setup.sh; mcp_adds_tasks; clear`

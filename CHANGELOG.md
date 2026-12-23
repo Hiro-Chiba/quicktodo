@@ -20,7 +20,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Optional file watching, disabled with `--no-default-features`.
 - CI checks and tagged releases with binaries and checksums.
 - A terminal test that drives the real TUI.
-- Recorded demos of the TUI and of tasks arriving through MCP.
+- Recorded demos of the TUI, the shell commands, and tasks arriving through MCP.
 
 ### Changed
 
