@@ -1,12 +1,12 @@
 # quicktodo
 
-**ターミナルから離れずに使える、小さなTodoリスト。**
-
-![タスクの完了と解除、追加、重要マーク、並べ替え、編集、絞り込み、削除と取り消し](assets/demo.gif)
-
 [![CI](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![MSRV](https://img.shields.io/badge/MSRV-1.91-blue.svg)](Cargo.toml)
+
+**ターミナルから離れずに使える、小さなTodoリスト。**
+
+![タスクの完了と解除、追加、重要マーク、並べ替え、編集、絞り込み、削除と取り消し](assets/demo.gif)
 
 キーボードで操作でき、タスクはMarkdownファイルに保存されます。MCPサーバーも備えており、AIエージェントと同じリストを使えます。
 
