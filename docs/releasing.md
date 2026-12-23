@@ -6,11 +6,11 @@ A version tag creates a GitHub Release with binaries and checksums. The crate is
 
 Update the version in Cargo.toml and refresh Cargo.lock with `cargo check`. Move the relevant CHANGELOG.md entries from Unreleased into the new version section. The tag must match the package version, including any prerelease suffix.
 
-Run the local checks in [README.md](../README.md#development). Check that CI passes on `main`, including macOS and Windows.
+Run the local checks in [README.md](../README.md#contributing). Check that CI passes on `main`, including macOS and Windows.
 
 ## Release binaries
 
-Commit the version and changelog, push to main, and create an annotated tag.
+Merge the version and changelog through a pull request. Then create an annotated tag on the updated `main`.
 
 ```bash
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
