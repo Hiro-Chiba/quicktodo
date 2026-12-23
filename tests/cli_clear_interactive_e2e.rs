@@ -57,7 +57,8 @@ fn clear_interactive_cancel_and_confirm_flow() {
     let list_after_confirm = run_ok(&dir, &["list"]);
     assert!(list_after_confirm.contains("No tasks."));
 
-    let empty = run_with_input(&dir, &["clear"], "\n");
+    // An empty list exits without reading, so writing input here would race.
+    let empty = run_ok(&dir, &["clear"]);
     assert!(empty.contains("No tasks to clear."));
 
     std::fs::remove_dir_all(&dir).expect("failed to cleanup temp dir");
