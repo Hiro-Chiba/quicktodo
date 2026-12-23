@@ -68,3 +68,27 @@ fn parallel_adds_preserve_every_successful_write() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn list_exits_cleanly_when_the_reader_closes_the_pipe() {
+    use std::process::{Command, Stdio};
+    let dir = unique_temp_dir("quicktodo-pipe");
+    run_ok(&dir, &["init"]);
+    // Larger than any pipe buffer, so writing must notice the closed reader.
+    let line = format!("- [ ] {}\n", "x".repeat(900));
+    std::fs::write(dir.join(".quicktodo/todos.md"), line.repeat(1000)).unwrap();
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_quicktodo"))
+        .arg("list")
+        .current_dir(&dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

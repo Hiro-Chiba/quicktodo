@@ -181,6 +181,17 @@ impl StorageLock {
 }
 
 fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
+    // Renaming would replace the link and leave its target stale. Following it
+    // instead would let a cloned project redirect writes to any file.
+    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{} is a symbolic link, so it was not changed",
+                path.display()
+            ),
+        ));
+    }
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let (tmp_path, mut file) = loop {
         let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
@@ -227,14 +238,16 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
     let mut todos = Vec::new();
 
     for line in content.lines() {
-        let trimmed = line.trim_start();
-
-        let (rest, completed) = if let Some(r) = trimmed
-            .strip_prefix("- [x] ")
-            .or_else(|| trimmed.strip_prefix("- [X] "))
+        // Markdown allows all three bullets, and a skipped line is lost on save.
+        let Some(item) = line.trim_start().strip_prefix(['-', '*', '+']) else {
+            continue;
+        };
+        let (rest, completed) = if let Some(r) = item
+            .strip_prefix(" [x] ")
+            .or_else(|| item.strip_prefix(" [X] "))
         {
             (r, true)
-        } else if let Some(r) = trimmed.strip_prefix("- [ ] ") {
+        } else if let Some(r) = item.strip_prefix(" [ ] ") {
             (r, false)
         } else {
             continue;
@@ -242,17 +255,31 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
 
         let (important, text) = parse_importance(rest);
         todos.push(Todo {
-            text: if text.starts_with(r"\[!]") || text.starts_with(r"\\") {
-                text[1..].to_string()
-            } else {
-                text.to_string()
-            },
+            text: replace_control_characters(
+                if text.starts_with(r"\[!]") || text.starts_with(r"\\") {
+                    &text[1..]
+                } else {
+                    text
+                },
+            ),
             completed,
             important,
         });
     }
 
     todos
+}
+
+/// The file can be edited elsewhere or arrive with a cloned project, so its
+/// text must not reach the terminal as escape sequences.
+fn replace_control_characters(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\t' => ' ',
+            c if c.is_control() => char::REPLACEMENT_CHARACTER,
+            c => c,
+        })
+        .collect()
 }
 
 fn parse_importance(text: &str) -> (bool, &str) {
@@ -480,6 +507,38 @@ not-a-task line
         assert_eq!(todos[2].text, "uppercase done");
         assert!(todos[2].completed);
         assert!(!todos[2].important);
+    }
+
+    #[test]
+    fn parse_markdown_accepts_every_bullet_style() {
+        let todos = parse_markdown("* [ ] star\n+ [x] plus\n- [X] dash\n*[ ] prose\n");
+        let read: Vec<_> = todos
+            .iter()
+            .map(|todo| (todo.text.as_str(), todo.completed))
+            .collect();
+        assert_eq!(read, [("star", false), ("plus", true), ("dash", true)]);
+    }
+
+    #[test]
+    fn parse_markdown_neutralizes_terminal_escapes() {
+        let todos = parse_markdown("- [ ] \u{1b}[31mred\u{7}\tend\n");
+        assert_eq!(todos[0].text, "\u{fffd}[31mred\u{fffd} end");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_refuses_symbolic_links_and_keeps_their_target() {
+        let guard = StorageGuard::new("symlink");
+        let target = guard.dir.join("real.md");
+        fs::write(&target, "- [ ] original\n").unwrap();
+        let link = get_storage_path().unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let error = save_todos(&[Todo::test("new")]).unwrap_err();
+
+        assert!(error.to_string().contains("symbolic link"));
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "- [ ] original\n");
     }
 
     #[test]
