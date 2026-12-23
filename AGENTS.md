@@ -15,4 +15,4 @@ Keep the core feature set small. Prioritize bug fixes, data safety, and compatib
 
 Keep usage in the English and Japanese READMEs, release history in CHANGELOG.md, and design and release details in docs. Update existing documents instead of adding separate policies, plans, or session reports.
 
-Run the local checks in README.md before pushing code changes. Test default and no-default-feature builds. GitHub Actions CI is manual to conserve resources. Push focused commits to the default branch, `main`.
+Run the local checks in README.md before pushing code changes. Test default and no-default-feature builds. Do not publish the crate to crates.io.

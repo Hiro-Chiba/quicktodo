@@ -36,6 +36,8 @@ pub struct App {
     pub show_help: bool,
     pub help_scroll: u16,
     pub save_error: Option<String>,
+    /// The file exists but was never read, so saving would erase its tasks.
+    pub load_failed: bool,
     pub deleted_todo: Option<(usize, Todo)>,
     pub status_message: Option<&'static str>,
     pub needs_redraw: bool,
@@ -69,6 +71,7 @@ impl App {
             detail_scroll: 0,
             show_help: false,
             help_scroll: 0,
+            load_failed: load_error.is_some(),
             save_error: load_error,
             deleted_todo: None,
             status_message: None,
@@ -444,6 +447,7 @@ impl App {
         match storage::load_todos() {
             Ok((todos, mtime)) => {
                 self.save_error = None;
+                self.load_failed = false;
                 self.conflict_detected = false;
                 self.deleted_todo = None;
                 self.drag = None;
@@ -480,7 +484,7 @@ impl App {
     pub fn reload_if_safe(&mut self) -> bool {
         if self.input_mode != InputMode::Normal
             || self.conflict_detected
-            || self.save_error.is_some()
+            || (self.save_error.is_some() && !self.load_failed)
             || self.drag.is_some()
         {
             return false;
@@ -498,6 +502,13 @@ impl App {
 
     fn save(&mut self, success_message: &'static str) {
         self.status_message = None;
+        if self.load_failed {
+            self.todos.clear();
+            self.normalize_selection();
+            self.save_error = Some("Not saved: the task file could not be read".into());
+            self.needs_redraw = true;
+            return;
+        }
         match storage::save_todos_if_unchanged(&self.todos, &self.last_modified) {
             Ok(mtime) => {
                 self.last_modified = mtime;
@@ -590,6 +601,7 @@ mod tests {
             show_help: false,
             help_scroll: 0,
             save_error: None,
+            load_failed: false,
             deleted_todo: None,
             status_message: None,
             needs_redraw: false,
@@ -1226,6 +1238,30 @@ mod tests {
             app.input_char(ch);
         }
         assert_eq!(app.input_buffer, "a日");
+    }
+
+    #[test]
+    fn unreadable_file_is_never_overwritten() {
+        isolate_test_storage();
+        let path = storage::get_storage_path().unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let unreadable = b"- [ ] keep me \xff\n";
+        std::fs::write(&path, unreadable).unwrap();
+
+        let mut app = App::new();
+        app.start_adding();
+        app.input_char('x');
+        app.confirm_adding();
+
+        assert!(!app.conflict_detected);
+        assert!(app.save_error.as_deref().unwrap().starts_with("Not saved"));
+        assert_eq!(std::fs::read(&path).unwrap(), unreadable);
+
+        std::fs::write(&path, "- [ ] keep me\n").unwrap();
+        app.reload();
+        assert_eq!(app.todos[0].text, "keep me");
+        app.toggle_selected();
+        assert!(app.save_error.is_none());
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -34,9 +34,33 @@ pub(crate) fn set_test_storage_path(path: Option<PathBuf>) {
     TEST_STORAGE_PATH.with(|p| *p.borrow_mut() = path);
 }
 
+fn is_symlink(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink())
+}
+
+fn symlink_error(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("{} is a symbolic link, so it was not used", path.display()),
+    )
+}
+
+/// A cloned project can contain a linked `.quicktodo` that would redirect
+/// permission changes and writes outside it. The home directory belongs to the
+/// user, so a link there is a deliberate choice and stays allowed.
+fn check_local_dir(local_dir: &Path) -> io::Result<()> {
+    let is_home = dirs::home_dir().is_some_and(|home| home.join(STORAGE_DIR_NAME) == local_dir);
+    if is_symlink(local_dir) && !is_home {
+        return Err(symlink_error(local_dir));
+    }
+    Ok(())
+}
+
 /// ストレージパスを解決（内部用）
 fn resolve_storage_path() -> io::Result<PathBuf> {
     let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
+
+    check_local_dir(&local_dir)?;
 
     // ローカルディレクトリが存在すればローカルを使用
     if local_dir.exists() {
@@ -73,6 +97,7 @@ pub(crate) fn get_storage_path() -> io::Result<PathBuf> {
 /// カレントディレクトリに `.quicktodo/` を作成してローカルストレージを初期化する
 pub(crate) fn init_local() -> io::Result<PathBuf> {
     let local_dir = env::current_dir()?.join(STORAGE_DIR_NAME);
+    check_local_dir(&local_dir)?;
     fs::create_dir_all(&local_dir)?;
     #[cfg(unix)]
     fs::set_permissions(&local_dir, fs::Permissions::from_mode(DIR_PERMISSIONS))?;
@@ -138,7 +163,7 @@ pub(crate) fn load_todos() -> io::Result<(Vec<Todo>, Option<SystemTime>)> {
 }
 
 /// ストレージディレクトリを作成し権限を設定
-fn ensure_storage_dir(path: &std::path::Path) -> io::Result<()> {
+fn ensure_storage_dir(path: &Path) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
         #[cfg(unix)]
@@ -164,7 +189,11 @@ impl StorageLock {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(FILE_PERMISSIONS);
         }
-        let file = options.open(path.with_extension("lock"))?;
+        let lock_path = path.with_extension("lock");
+        if is_symlink(&lock_path) {
+            return Err(symlink_error(&lock_path));
+        }
+        let file = options.open(lock_path)?;
         file.lock()?;
         Ok(Self { _file: file })
     }
@@ -180,7 +209,12 @@ impl StorageLock {
     }
 }
 
-fn atomic_write(path: &std::path::Path, content: &str) -> io::Result<()> {
+fn atomic_write(path: &Path, content: &str) -> io::Result<()> {
+    // Renaming would replace the link and leave its target stale. Following it
+    // instead would let a cloned project redirect writes to any file.
+    if is_symlink(path) {
+        return Err(symlink_error(path));
+    }
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let (tmp_path, mut file) = loop {
         let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
@@ -227,14 +261,16 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
     let mut todos = Vec::new();
 
     for line in content.lines() {
-        let trimmed = line.trim_start();
-
-        let (rest, completed) = if let Some(r) = trimmed
-            .strip_prefix("- [x] ")
-            .or_else(|| trimmed.strip_prefix("- [X] "))
+        // Markdown allows all three bullets, and a skipped line is lost on save.
+        let Some(item) = line.trim_start().strip_prefix(['-', '*', '+']) else {
+            continue;
+        };
+        let (rest, completed) = if let Some(r) = item
+            .strip_prefix(" [x] ")
+            .or_else(|| item.strip_prefix(" [X] "))
         {
             (r, true)
-        } else if let Some(r) = trimmed.strip_prefix("- [ ] ") {
+        } else if let Some(r) = item.strip_prefix(" [ ] ") {
             (r, false)
         } else {
             continue;
@@ -242,17 +278,31 @@ fn parse_markdown(content: &str) -> Vec<Todo> {
 
         let (important, text) = parse_importance(rest);
         todos.push(Todo {
-            text: if text.starts_with(r"\[!]") || text.starts_with(r"\\") {
-                text[1..].to_string()
-            } else {
-                text.to_string()
-            },
+            text: replace_control_characters(
+                if text.starts_with(r"\[!]") || text.starts_with(r"\\") {
+                    &text[1..]
+                } else {
+                    text
+                },
+            ),
             completed,
             important,
         });
     }
 
     todos
+}
+
+/// The file can be edited elsewhere or arrive with a cloned project, so its
+/// text must not reach the terminal as escape sequences.
+fn replace_control_characters(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\t' => ' ',
+            c if c.is_control() => char::REPLACEMENT_CHARACTER,
+            c => c,
+        })
+        .collect()
 }
 
 fn parse_importance(text: &str) -> (bool, &str) {
@@ -480,6 +530,38 @@ not-a-task line
         assert_eq!(todos[2].text, "uppercase done");
         assert!(todos[2].completed);
         assert!(!todos[2].important);
+    }
+
+    #[test]
+    fn parse_markdown_accepts_every_bullet_style() {
+        let todos = parse_markdown("* [ ] star\n+ [x] plus\n- [X] dash\n*[ ] prose\n");
+        let read: Vec<_> = todos
+            .iter()
+            .map(|todo| (todo.text.as_str(), todo.completed))
+            .collect();
+        assert_eq!(read, [("star", false), ("plus", true), ("dash", true)]);
+    }
+
+    #[test]
+    fn parse_markdown_neutralizes_terminal_escapes() {
+        let todos = parse_markdown("- [ ] \u{1b}[31mred\u{7}\tend\n");
+        assert_eq!(todos[0].text, "\u{fffd}[31mred\u{fffd} end");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_refuses_symbolic_links_and_keeps_their_target() {
+        let guard = StorageGuard::new("symlink");
+        let target = guard.dir.join("real.md");
+        fs::write(&target, "- [ ] original\n").unwrap();
+        let link = get_storage_path().unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let error = save_todos(&[Todo::test("new")]).unwrap_err();
+
+        assert!(error.to_string().contains("symbolic link"));
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "- [ ] original\n");
     }
 
     #[test]

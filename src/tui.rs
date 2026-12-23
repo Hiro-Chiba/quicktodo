@@ -362,6 +362,7 @@ mod tests {
             show_help: false,
             help_scroll: 0,
             save_error: None,
+            load_failed: false,
             deleted_todo: None,
             status_message: None,
             needs_redraw: false,

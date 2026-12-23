@@ -1,4 +1,5 @@
 version: 2
+
 updates:
   - package-ecosystem: "cargo"
     directory: "/"
@@ -6,19 +7,19 @@ updates:
       interval: "monthly"
       time: "09:00"
       timezone: "Asia/Tokyo"
-    open-pull-requests-limit: 2
-    commit-message:
-      prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-      - "rust"
+    # Let yanked versions and quick point releases settle first. Security
+    # updates ignore cooldown.
+    cooldown:
+      default-days: 7
     groups:
-      rust-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
+      cargo-minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    labels: ["dependencies", "rust"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -26,16 +27,19 @@ updates:
       interval: "monthly"
       time: "09:00"
       timezone: "Asia/Tokyo"
-    open-pull-requests-limit: 2
-    commit-message:
-      prefix: "ci(deps)"
-    labels:
-      - "dependencies"
-      - "github-actions"
+    cooldown:
+      default-days: 7
     groups:
-      actions-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
+      github-actions:
+        patterns: ["*"]
+    labels: ["dependencies", "github-actions"]
+
+  - package-ecosystem: "rust-toolchain"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    cooldown:
+      default-days: 7
+    labels: ["dependencies", "rust"]

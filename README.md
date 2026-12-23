@@ -1,71 +1,75 @@
 # quicktodo
 
+**A small todo list that stays in your terminal.**
+
+![Completing, reopening, adding, prioritizing, reordering, editing, filtering, deleting, and restoring tasks](assets/demo.gif)
+
+[![CI](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![MSRV](https://img.shields.io/badge/MSRV-1.91-blue.svg)](Cargo.toml)
 
-[日本語](README.ja.md) · [Changelog](CHANGELOG.md)
+Keyboard controls, a plain Markdown file, and an MCP server, so you and your AI agent can share one list.
 
-A small terminal todo list with keyboard controls, Markdown storage, and an MCP server.
+[日本語](README.ja.md) · [Changelog](CHANGELOG.md) · [Architecture](docs/architecture.md)
 
-<p align="center">
-  <img src="assets/demo.gif" alt="quicktodo demo showing task creation, importance, completion, filtering, and undo" width="80%">
-</p>
+## Install
 
-## Installation
-
-Requires Rust 1.90 or later. Supports Linux, macOS, and Windows.
+Requires Rust 1.91 or later.
 
 ```bash
-git clone https://github.com/Hiro-Chiba/quicktodo.git
-cd quicktodo
-cargo install --locked --path .
+cargo install --locked --git https://github.com/Hiro-Chiba/quicktodo
 ```
 
-Add `--no-default-features` to omit file watching and its dependencies. External edits then require restarting the TUI.
+It runs on macOS, Linux, and Windows. Add `--no-default-features` to leave out file watching. Changes made elsewhere then appear after restarting the TUI.
 
 ## Usage
 
-```bash
-quicktodo                  # Open the TUI
-quicktodo add "Write docs" # Add a task
-quicktodo list             # List tasks
-quicktodo done 1           # Mark task 1 completed
-quicktodo delete 1         # Delete task 1
-quicktodo clear            # Delete all, with confirmation
-quicktodo init             # Use local storage in this directory
-quicktodo path             # Show the storage path
-```
-
-## Keybindings
+Run `quicktodo` to open the list.
 
 | Key | Action |
 | --- | --- |
-| `j/k` or arrows | Select task |
-| `a` / `e` | Add / edit |
-| `Enter` | Toggle complete |
-| `!` | Toggle important |
-| `J/K` | Reorder |
+| `j` / `k` or arrows | Select a task |
+| `a` / `e` | Add or edit |
+| `Enter` | Complete or reopen |
+| `!` | Mark as important |
+| `J` / `K` | Reorder |
 | `Tab` | Switch between all and pending tasks |
-| `u` | Undo the latest deletion |
-| `d` | Delete |
-| `v` | View full text |
-| `?` | Show all controls |
-| `q` / `Ctrl+C` | Quit |
+| `d` / `u` | Delete, or undo the latest deletion |
+| `v` | Read the full text |
+| `?` | Show every control |
+| `q` | Quit |
 
-In full-text view (`v`), use up/down or `j/k` to scroll, `Home`/`End` to jump, and `v`, `Esc`, or `q` to close.
+You can also select tasks with the mouse and drag them to reorder. Every change is saved immediately.
 
-The list fills the screen until you add or edit. Press `?` for all controls, scroll with up/down, and close with `?`, `Esc`, or `q`.
+<details>
+<summary>Full text and the list of every control</summary>
 
-While editing, left/right and `Home`/`End` move the cursor, `Backspace`/`Delete` remove text, `Enter` saves, and `Esc` cancels. Long input scrolls with the cursor. Mouse selection and drag reordering are supported. Changes save immediately, with the result shown in the footer. `u` restores the latest deletion until another change or a successful reload.
+![Reading a long task in full, then opening the help](assets/details.gif)
 
-## Storage
+</details>
 
-Tasks live in `~/.quicktodo/todos.md`. Run `quicktodo init` to use `./.quicktodo/todos.md` instead. Only the current directory is checked, not its parents. Task numbers are list positions and change after deletion or reordering.
+The same list works from the shell.
 
-The file uses Markdown checkboxes and an optional `[!]` importance marker. It is a dedicated task file; unrelated prose is discarded on save. Writes are coordinated between quicktodo processes. Avoid editing the file externally while another process saves.
+```bash
+quicktodo add "Write docs"
+quicktodo list
+quicktodo done 1
+quicktodo delete 1
+quicktodo clear             # Delete all, with confirmation
+```
 
-## MCP
+<details>
+<summary>Shell commands in action</summary>
 
-Run `quicktodo mcp` as a stdio server. For clients using JSON configuration, add this server entry.
+![Adding, completing, deleting, and listing tasks from the shell](assets/cli.gif)
+
+</details>
+
+## Share it with an AI agent
+
+`quicktodo mcp` runs a stdio MCP server. Tasks added by an agent appear in a list that is already open.
+
+![Three tasks sent through MCP appearing in an open list](assets/mcp.gif)
 
 ```json
 {
@@ -78,26 +82,38 @@ Run `quicktodo mcp` as a stdio server. For clients using JSON configuration, add
 }
 ```
 
-The client discovers tools for adding, listing, editing, completing, deleting, and reordering tasks. Start the server in your project directory to use local storage.
+The client can add, list, edit, complete, delete, and reorder tasks. Start the server in your project directory to use that project's list.
+
+## Where tasks live
+
+Tasks are stored in `~/.quicktodo/todos.md`. Run `quicktodo init` to give the current directory its own list in `./.quicktodo/todos.md`, and `quicktodo path` to see which file is in use. Parent directories are not searched.
+
+```markdown
+- [ ] [!] Record a quick demo
+- [x] Ship something small
+```
+
+You can edit the file by hand, with a few limits.
+
+- Only checkbox lines are kept. Other text is removed on the next save.
+- Task numbers are list positions, so they change after deleting or reordering.
+- quicktodo processes coordinate their writes, but other editors do not. Avoid saving from both at the same moment.
+- Symbolic links inside a project are refused, so a cloned repository cannot redirect your writes. To keep your global list elsewhere, link the `~/.quicktodo` directory.
 
 ## Development
 
-Keep the core small. Contributions should focus on fixes, data safety, and compatibility.
+The core is kept small on purpose. Fixes, data safety, and compatibility come before new commands.
 
 ```bash
-actionlint
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
+python3 tests/terminal_e2e.py --binary target/debug/quicktodo
 cargo test --locked --no-default-features
-RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
-RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
 cargo audit
 ```
 
-Development and release builds use Rust 1.98.1 from `rust-toolchain.toml`. Rust 1.90 remains the minimum supported version. Run checks locally before pushing. GitHub Actions CI is manual. The default run checks workflows and shell scripts, formatting, types and lints, tests, documentation, and dependency advisories. Enable `compatibility` when running it to also test macOS, Windows, and Rust 1.90. Install `actionlint` with `shellcheck` and `cargo-audit` for the local checks above. See [architecture](docs/architecture.md) and [releasing](docs/releasing.md) for maintenance details.
+See [architecture](docs/architecture.md) for the design and what CI covers, [releasing](docs/releasing.md) for releases, and [demo recordings](assets/README.md) for the clips above.
 
-## License
-
-MIT
+[MIT license](LICENSE)
