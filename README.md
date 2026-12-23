@@ -84,7 +84,7 @@ You can edit the file by hand, with a few limits.
 - Only checkbox lines are kept. Other text is removed on the next save.
 - Task numbers are list positions, so they change after deleting or reordering.
 - quicktodo processes coordinate their writes, but other editors do not. Avoid saving from both at the same moment.
-- A `todos.md` that is a symbolic link can be read but not changed. Link the `.quicktodo` directory instead.
+- Symbolic links inside a project are refused, so a cloned repository cannot redirect your writes. To keep your global list elsewhere, link the `~/.quicktodo` directory.
 
 ## Development
 

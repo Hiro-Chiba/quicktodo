@@ -45,6 +45,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Update serde_json and rustix past their published advisories.
 - Replace control characters read from the task file, so they cannot reach the terminal as escape sequences.
+- Refuse a linked `.quicktodo` directory or lock file in a project, so a cloned repository cannot redirect writes outside it.
 
 ### Fixed
 

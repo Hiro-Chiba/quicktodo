@@ -92,3 +92,55 @@ fn list_exits_cleanly_when_the_reader_closes_the_pipe() {
     assert!(output.stderr.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn links_in_a_cloned_project_cannot_reach_outside_it() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::process::Command;
+    let root = unique_temp_dir("quicktodo-links");
+    let (outside, home) = (root.join("outside"), root.join("home"));
+    let (linked_dir, linked_lock) = (root.join("linked-dir"), root.join("linked-lock"));
+    for dir in [
+        &outside,
+        &home,
+        &linked_dir,
+        &linked_lock.join(".quicktodo"),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::set_permissions(&outside, PermissionsExt::from_mode(0o755)).unwrap();
+    symlink(&outside, linked_dir.join(".quicktodo")).unwrap();
+    symlink(
+        outside.join("created"),
+        linked_lock.join(".quicktodo/todos.lock"),
+    )
+    .unwrap();
+    let run = |cwd: &std::path::Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_quicktodo"))
+            .args(args)
+            .current_dir(cwd)
+            .env("HOME", &home)
+            .output()
+            .unwrap()
+    };
+
+    for (cwd, args) in [
+        (&linked_dir, &["add", "x"][..]),
+        (&linked_dir, &["init"][..]),
+        (&linked_lock, &["add", "x"][..]),
+    ] {
+        let output = run(cwd, args);
+        assert!(!output.status.success(), "{args:?} in {cwd:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("symbolic link"));
+    }
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+
+    // The user's own link in the home directory keeps working.
+    symlink(&outside, home.join(".quicktodo")).unwrap();
+    assert!(run(&root, &["add", "x"]).status.success());
+    assert!(outside.join("todos.md").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
