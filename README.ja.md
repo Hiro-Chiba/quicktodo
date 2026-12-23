@@ -1,71 +1,61 @@
 # quicktodo
 
+**ターミナルから離れずに使える、小さなTodoリスト。**
+
+![タスクの追加、重要マーク、並べ替え、完了、絞り込み、削除の取り消し](assets/demo.gif)
+
+[![CI](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![MSRV](https://img.shields.io/badge/MSRV-1.91-blue.svg)](Cargo.toml)
 
-[English](README.md) · [変更履歴](CHANGELOG.md)
+キーボードで操作でき、タスクはMarkdownファイルに保存されます。MCPサーバーも備えており、AIエージェントと同じリストを使えます。
 
-キーボード操作、Markdown保存、MCPサーバーを備えた、小さなターミナルTodoリストです。
-
-<p align="center">
-  <img src="assets/demo.gif" alt="quicktodoでタスクの追加・重要マーク・完了・絞り込み・削除の取り消しを行うデモ" width="80%">
-</p>
+[English](README.md) · [変更履歴](CHANGELOG.md) · [設計](docs/architecture.md)
 
 ## インストール
 
-Rust 1.90以降が必要です。Linux・macOS・Windowsに対応しています。
+Rust 1.91以降が必要です。
 
 ```bash
-git clone https://github.com/Hiro-Chiba/quicktodo.git
-cd quicktodo
-cargo install --locked --path .
+cargo install --locked --git https://github.com/Hiro-Chiba/quicktodo
 ```
 
-`--no-default-features` を追加すると、ファイル監視とその依存を省けます。この場合、外部編集の反映にはTUIの再起動が必要です。
+macOS・Linux・Windowsで動きます。`--no-default-features` を付けるとファイル監視を省けます。その場合、ほかで行った変更はTUIを開き直すと反映されます。
 
 ## 使い方
 
-```bash
-quicktodo                  # TUIを開く
-quicktodo add "ドキュメントを書く" # タスクを追加
-quicktodo list             # 一覧
-quicktodo done 1           # 1番を完了にする
-quicktodo delete 1         # 1番を削除
-quicktodo clear            # 全削除（確認あり）
-quicktodo init             # このディレクトリでローカル保存を使う
-quicktodo path             # 保存先を表示
-```
-
-## キー操作
+`quicktodo` を実行するとリストが開きます。
 
 | キー | 動作 |
 | --- | --- |
-| `j/k` または矢印 | 選択 |
-| `a` / `e` | 追加 / 編集 |
-| `Enter` | 完了・未完了の切り替え |
-| `!` | 重要マークの切り替え |
-| `J/K` | 並べ替え |
-| `Tab` | 全件・未完了を切り替え |
-| `u` | 直前の削除を取り消す |
-| `d` | 削除 |
-| `v` | 全文表示 |
-| `?` | 全操作を表示 |
-| `q` / `Ctrl+C` | 終了 |
+| `j` / `k` または矢印 | タスクを選ぶ |
+| `a` / `e` | 追加、編集 |
+| `Enter` | 完了、未完了の切り替え |
+| `!` | 重要マーク |
+| `J` / `K` | 並べ替え |
+| `Tab` | 全件と未完了の切り替え |
+| `d` / `u` | 削除、直前の削除の取り消し |
+| `v` | 全文を読む |
+| `?` | すべての操作を表示 |
+| `q` | 終了 |
 
-全文表示（`v`）では上下キー・`j/k` でスクロール、`Home`・`End` で先頭・末尾へ移動し、`v`・`Esc`・`q` で閉じます。
+マウスでの選択と、ドラッグでの並べ替えもできます。変更はすぐに保存されます。
 
-通常は一覧を広く表示し、追加・編集時だけ入力欄を表示します。`?` で全操作を確認でき、上下キーでスクロール、`?`・`Esc`・`q` で閉じます。
+シェルからも同じリストを扱えます。
 
-編集中は左右キーと `Home`・`End` でカーソルを移動し、`Backspace`・`Delete` で削除、`Enter` で保存、`Esc` でキャンセルします。長い入力はカーソルに合わせて横スクロールします。マウスでの選択・ドラッグによる並べ替えにも対応しています。変更は即時保存され、結果を画面下部に表示します。`u` で直前の削除を取り消せます。次の変更や再読み込みの成功で取り消し履歴は消えます。
+```bash
+quicktodo add "ドキュメントを書く"
+quicktodo list
+quicktodo done 1
+quicktodo delete 1
+quicktodo clear             # 確認のうえ全削除
+```
 
-## 保存先
+## AIエージェントと共有する
 
-通常は `~/.quicktodo/todos.md` に保存します。`quicktodo init` を実行すると、代わりに `./.quicktodo/todos.md` を使います。確認するのはカレントディレクトリだけで、親は探索しません。タスク番号は一覧の位置で、削除や並べ替えによって変わります。
+`quicktodo mcp` でstdioのMCPサーバーが起動します。エージェントが追加したタスクは、開いたままのリストにも現れます。
 
-Markdownのチェックボックスと、重要マーク `[!]` を使う専用ファイルです。タスク以外の文章は保存時に失われます。quicktodo同士の書き込みは調整されますが、保存中に外部エディタで同時編集することは避けてください。
-
-## MCP
-
-`quicktodo mcp` をstdioサーバーとして起動します。JSON形式の設定を使うクライアントでは、次のサーバー設定を追加します。
+![MCPで送った3件のタスクが、開いているリストに現れる様子](assets/mcp.gif)
 
 ```json
 {
@@ -78,26 +68,38 @@ Markdownのチェックボックスと、重要マーク `[!]` を使う専用�
 }
 ```
 
-追加・一覧・編集・完了切り替え・削除・並べ替えのツールをクライアントが取得します。ローカル保存を使う場合は、プロジェクトのディレクトリでサーバーを起動してください。
+追加・一覧・編集・完了・削除・並べ替えができます。プロジェクトごとのリストを使うときは、そのディレクトリでサーバーを起動してください。
+
+## 保存場所
+
+タスクは `~/.quicktodo/todos.md` に保存されます。`quicktodo init` を実行すると、そのディレクトリ専用のリストを `./.quicktodo/todos.md` に作ります。使用中のファイルは `quicktodo path` で確認できます。親ディレクトリは探しません。
+
+```markdown
+- [ ] [!] Record a quick demo
+- [x] Ship something small
+```
+
+ファイルは手で編集できますが、次の点にご注意ください。
+
+- 残るのはチェックボックスの行だけです。ほかの文章は次の保存で消えます。
+- タスク番号はリスト内の位置です。削除や並べ替えで変わります。
+- quicktodo同士の書き込みは調整されますが、ほかのエディタとは調整されません。同時の保存は避けてください。
+- `todos.md` 自体がシンボリックリンクの場合、読み込みだけできます。リンクにするなら `.quicktodo` ディレクトリのほうにしてください。
 
 ## 開発
 
-小さなコアを維持し、不具合修正・データ保護・互換性の改善を優先します。
+機能は意図的に小さく保っています。新しいコマンドより、不具合の修正、データの保護、互換性を優先します。
 
 ```bash
-actionlint
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked
+python3 tests/terminal_e2e.py --binary target/debug/quicktodo
 cargo test --locked --no-default-features
-RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
-RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
 cargo audit
 ```
 
-開発・リリースには `rust-toolchain.toml` のRust 1.98.1を使います。最小対応バージョンはRust 1.90です。プッシュ前にローカルで検証します。GitHub ActionsのCIは手動実行です。通常はワークフローとシェルの構文、整形、型と静的解析、テスト、ドキュメント、依存関係の脆弱性を確認します。実行時に `compatibility` を有効にすると、macOS・Windows・Rust 1.90もテストします。上記のローカル検証には `actionlint`・`shellcheck`・`cargo-audit` も必要です。保守の詳細は[設計](docs/architecture.md)と[リリース手順](docs/releasing.md)にまとめています。
+設計とCIの範囲は[設計](docs/architecture.md)、リリースは[リリース手順](docs/releasing.md)、上の動画の撮り方は[デモの収録](assets/README.md)にまとめています。
 
-## ライセンス
-
-MIT
+[MITライセンス](LICENSE)
