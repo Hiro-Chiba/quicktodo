@@ -11,6 +11,10 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build (${{ matrix.target }})
@@ -37,7 +41,7 @@ jobs:
 
       - name: Install project toolchain and target
         run: |
-          rustup show
+          rustup toolchain install --no-self-update
           rustup target add ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
@@ -83,6 +87,7 @@ jobs:
         with:
           name: quicktodo-${{ matrix.target }}
           path: quicktodo-${{ github.ref_name }}-${{ matrix.target }}.*
+          if-no-files-found: error
 
   release:
     name: Create GitHub Release

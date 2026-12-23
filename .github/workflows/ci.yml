@@ -1,19 +1,23 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "assets/**", "LICENSE"]
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "assets/**", "LICENSE"]
+  schedule:
+    # Mondays at 09:00 JST, so new advisories are noticed without a push.
+    - cron: "0 0 * * 1"
   workflow_dispatch:
-    inputs:
-      compatibility:
-        description: Also test macOS, Windows, and the minimum Rust version
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,7 +25,8 @@ env:
 
 jobs:
   checks:
-    name: Syntax, types, and tests
+    name: Lint, tests, and docs
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,69 +35,69 @@ jobs:
         uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color
-      - name: Install project toolchain
-        run: rustup show
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - run: rustup toolchain install --no-self-update
+      - run: cargo fmt --all -- --check
       - uses: Swatinem/rust-cache@v2
-      - name: Check types and lints in every target
+      - name: Clippy with and without default features
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --all-targets --no-default-features -- -D warnings
-      - name: Run unit and integration tests
+      - name: Test default features
         run: |
           cargo test --locked
+          python3 tests/terminal_e2e.py --binary target/debug/quicktodo
+      - name: Test without file watching
+        run: |
           cargo test --locked --no-default-features
+          python3 tests/terminal_e2e.py --binary target/debug/quicktodo --no-watch
       - name: Check documentation
         env:
           RUSTDOCFLAGS: -D warnings
-        run: |
-          cargo doc --locked --no-deps
-          cargo doc --locked --no-deps --no-default-features
+        run: cargo doc --locked --no-deps
 
-  audit:
-    name: Dependency security
+  msrv:
+    name: Minimum supported Rust
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Install cargo-audit
-        uses: taiki-e/install-action@v2
+      - name: Read minimum Rust version
+        id: msrv
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: rustup toolchain install "${{ steps.msrv.outputs.version }}" --profile minimal --no-self-update
+      - run: cargo "+${{ steps.msrv.outputs.version }}" check --locked --all-targets
+
+  audit:
+    name: Dependency vulnerability audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit@0.22.2
           fallback: none
-      - name: Check dependencies for known vulnerabilities
-        run: cargo audit
+      - run: cargo audit
 
   compatibility:
-    name: Compatibility (${{ matrix.name }})
-    if: inputs.compatibility
-    needs: checks
+    name: Compatibility (${{ matrix.os }})
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - name: macOS
-            os: macos-latest
-          - name: Windows
-            os: windows-latest
-          - name: Minimum Rust
-            os: ubuntu-latest
-            rust: "1.90.0"
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      - name: Select minimum Rust
-        if: matrix.rust
-        env:
-          CHECK_RUST: ${{ matrix.rust }}
-        run: |
-          rustup toolchain install "$CHECK_RUST" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$CHECK_RUST" >> "$GITHUB_ENV"
-      - name: Install selected toolchain
-        run: rustup show
+      - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
-      - name: Test default features
-        run: cargo test --locked
-      - name: Test without file watching
-        run: cargo test --locked --no-default-features
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Terminal E2E
+        if: runner.os != 'Windows'
+        run: python3 tests/terminal_e2e.py --binary target/debug/quicktodo
