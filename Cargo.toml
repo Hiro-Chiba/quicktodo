@@ -7,7 +7,6 @@ description = "Small terminal task manager with Markdown storage, a TUI, CLI, an
 authors = ["Hiro-Chiba"]
 license = "MIT"
 repository = "https://github.com/Hiro-Chiba/quicktodo"
-homepage = "https://github.com/Hiro-Chiba/quicktodo"
 documentation = "https://github.com/Hiro-Chiba/quicktodo#readme"
 readme = "README.md"
 # Installed from the repository, so an accidental `cargo publish` must fail.
