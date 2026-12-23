@@ -1,12 +1,12 @@
 # quicktodo
 
-**A small todo list that stays in your terminal.**
-
-![Completing, reopening, adding, prioritizing, reordering, editing, filtering, deleting, and restoring tasks](assets/demo.gif)
-
 [![CI](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-Chiba/quicktodo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![MSRV](https://img.shields.io/badge/MSRV-1.91-blue.svg)](Cargo.toml)
+
+**A small todo list that stays in your terminal.**
+
+![Completing, reopening, adding, prioritizing, reordering, editing, filtering, deleting, and restoring tasks](assets/demo.gif)
 
 Keyboard controls, a plain Markdown file, and an MCP server, so you and your AI agent can share one list.
 
