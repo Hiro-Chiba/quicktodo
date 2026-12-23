@@ -22,7 +22,6 @@ pub fn start_watcher(
     })?;
 
     if let Some(parent) = path.parent() {
-        // ディレクトリが存在しない場合は作成
         if !parent.exists() {
             fs::create_dir_all(parent)?;
             #[cfg(unix)]

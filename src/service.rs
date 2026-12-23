@@ -3,9 +3,8 @@ use std::collections::HashSet;
 use crate::storage;
 use crate::todo::{Todo, MAX_TEXT_LENGTH, MAX_TODOS};
 
-/// サービス層のエラー型
-/// - CLI側: anyhow::Errorへ自動変換（std::error::Error実装）
-/// - MCP側: .0でString取得
+/// Shared by the CLI, which converts it into `anyhow::Error`, and the MCP
+/// server, which reads the message from `.0`.
 #[derive(Debug)]
 pub struct ServiceError(pub String);
 
@@ -23,7 +22,7 @@ impl From<std::io::Error> for ServiceError {
     }
 }
 
-/// ロックを保持して load → mutate → save を実行する
+/// Holds the lock for the whole load, change, and save.
 pub fn load_modify_save<T>(
     mutate: impl FnOnce(&mut Vec<Todo>) -> Result<T, ServiceError>,
 ) -> Result<(Vec<Todo>, T), ServiceError> {
@@ -75,7 +74,6 @@ fn validate_task_number(number: usize, total: usize) -> Result<usize, ServiceErr
     Ok(index)
 }
 
-/// バリデーション: タスク番号の妥当性チェック
 pub fn validate_task_numbers(numbers: &[usize], total: usize) -> Result<(), ServiceError> {
     let mut seen = HashSet::with_capacity(numbers.len());
     for &number in numbers {
@@ -87,7 +85,6 @@ pub fn validate_task_numbers(numbers: &[usize], total: usize) -> Result<(), Serv
     Ok(())
 }
 
-/// タスクを追加する（テキストバリデーション＋最大数チェック付き）
 pub fn add_task(text: &str) -> Result<(), ServiceError> {
     validate_text(text)?;
     load_modify_save(|todos| {
@@ -104,7 +101,7 @@ pub fn add_task(text: &str) -> Result<(), ServiceError> {
     Ok(())
 }
 
-/// 指定番号のタスクの完了状態をトグルし、(テキスト, 完了状態) を返す
+/// Returns the text and the new completed state.
 pub fn toggle_task(number: usize) -> Result<(String, bool), ServiceError> {
     let (_, result) = load_modify_save(|todos| {
         let index = validate_task_number(number, todos.len())?;
@@ -114,7 +111,7 @@ pub fn toggle_task(number: usize) -> Result<(String, bool), ServiceError> {
     Ok(result)
 }
 
-/// 指定番号のタスクを削除し、削除されたテキストを返す
+/// Returns the deleted text.
 pub fn delete_task(number: usize) -> Result<String, ServiceError> {
     let (_, removed_text) = load_modify_save(|todos| {
         let index = validate_task_number(number, todos.len())?;
@@ -125,7 +122,7 @@ pub fn delete_task(number: usize) -> Result<String, ServiceError> {
     Ok(removed_text)
 }
 
-/// 全タスクを削除し、削除された件数を返す
+/// Returns how many tasks were deleted.
 pub fn clear_tasks() -> Result<usize, ServiceError> {
     let (_, count) = load_modify_save_if_changed(|todos| {
         let count = todos.len();
@@ -162,7 +159,7 @@ pub fn complete_task(number: usize) -> Result<(String, bool), ServiceError> {
     Ok(result)
 }
 
-/// 指定番号のタスクのテキストを変更し、変更前のテキストを返す
+/// Returns the previous text.
 pub fn edit_task(number: usize, new_text: &str) -> Result<String, ServiceError> {
     validate_text(new_text)?;
 
@@ -178,7 +175,7 @@ pub fn edit_task(number: usize, new_text: &str) -> Result<String, ServiceError> 
     Ok(old_text)
 }
 
-/// 指定番号のタスクの重要フラグをトグルし、(テキスト, 重要状態) を返す
+/// Returns the text and the new important state.
 pub fn toggle_important(number: usize) -> Result<(String, bool), ServiceError> {
     let (_, result) = load_modify_save(|todos| {
         let index = validate_task_number(number, todos.len())?;
@@ -188,7 +185,7 @@ pub fn toggle_important(number: usize) -> Result<(String, bool), ServiceError> {
     Ok(result)
 }
 
-/// 複数のタスクを一括削除し、削除された件数を返す
+/// Returns how many tasks were deleted. One invalid number changes nothing.
 pub fn delete_multiple(numbers: &[usize]) -> Result<usize, ServiceError> {
     if numbers.is_empty() {
         return Ok(0);
@@ -211,7 +208,7 @@ pub fn delete_multiple(numbers: &[usize]) -> Result<usize, ServiceError> {
     Ok(count)
 }
 
-/// 複数のタスクの完了状態を一括トグルし、各タスクの (テキスト, 完了状態) を返す
+/// Returns each text and new state. One invalid number changes nothing.
 pub fn toggle_multiple(numbers: &[usize]) -> Result<Vec<(String, bool)>, ServiceError> {
     if numbers.is_empty() {
         return Ok(Vec::new());
@@ -230,7 +227,7 @@ pub fn toggle_multiple(numbers: &[usize]) -> Result<Vec<(String, bool)>, Service
     Ok(results)
 }
 
-/// 指定された順序で未完了タスクを並び替える（incomplete/complete分離→指定順配置→残り追加→complete末尾）
+/// Puts the given pending tasks first, then other pending tasks, then completed ones.
 pub fn apply_priority_order(ordered_numbers: &[usize]) -> Result<usize, ServiceError> {
     let (_, applied) = load_modify_save(|todos| {
         validate_task_numbers(ordered_numbers, todos.len())?;

@@ -16,7 +16,7 @@ const ELLIPSIS_WIDTH: usize = 3;
 const COMPLETED_IMPORTANT_COLOR: Color = Color::Rgb(130, 40, 40);
 const DETAIL_POPUP_MAX_WIDTH: u16 = 60;
 
-// コンフリクトダイアログ閾値
+// Conflict dialog thresholds
 const CONFLICT_DIALOG_MIN_WIDTH: u16 = 14;
 const CONFLICT_DIALOG_MIN_HEIGHT: u16 = 4;
 const CONFLICT_DIALOG_FULL_WIDTH: u16 = 48;
@@ -24,7 +24,7 @@ const CONFLICT_DIALOG_FULL_HEIGHT: u16 = 9;
 const CONFLICT_DIALOG_COMPACT_WIDTH: u16 = 30;
 const CONFLICT_DIALOG_COMPACT_HEIGHT: u16 = 6;
 
-// 詳細ポップアップ閾値
+// Task detail thresholds
 const DETAIL_POPUP_MIN_WIDTH: u16 = 10;
 const DETAIL_POPUP_MIN_HEIGHT: u16 = 5;
 
@@ -414,12 +414,11 @@ fn draw_help_popup(frame: &mut Frame, app: &mut App) {
 fn draw_conflict_dialog(frame: &mut Frame) {
     let area = frame.area();
 
-    // 端末が極端に小さい場合は描画しない
     if area.width < CONFLICT_DIALOG_MIN_WIDTH || area.height < CONFLICT_DIALOG_MIN_HEIGHT {
         return;
     }
 
-    // 画面サイズに応じて文言を縮退し、狭幅でも選択肢が見えるようにする
+    // Shorten the wording so that the choices stay visible on narrow screens.
     let (headline, options): (Line, Vec<Line>) =
         if area.width >= CONFLICT_DIALOG_FULL_WIDTH && area.height >= CONFLICT_DIALOG_FULL_HEIGHT {
             (
@@ -488,7 +487,6 @@ fn draw_conflict_dialog(frame: &mut Frame) {
 
     let dialog_area = Rect::new(x, y, dialog_width, dialog_height);
 
-    // 背景をクリア
     frame.render_widget(Clear, dialog_area);
 
     let dialog = Paragraph::new(text).block(
@@ -519,25 +517,22 @@ fn draw_detail_popup(frame: &mut Frame, app: &mut App) {
         format!("{} ", checkbox)
     };
 
-    // テキストをダイアログ幅に合わせて折り返す
     let max_dialog_width = area.width.saturating_sub(4).min(DETAIL_POPUP_MAX_WIDTH);
     let inner_width = max_dialog_width.saturating_sub(2) as usize; // borders
 
     let mut lines: Vec<Line> = Vec::new();
     lines.push(Line::from(""));
 
-    // プレフィックス行
     let prefix_line = format!("  {}", prefix.trim_end());
     lines.push(Line::from(Span::styled(prefix_line, todo_style(todo))));
     lines.push(Line::from(""));
 
-    // タスクテキストを折り返して表示
     let text = &todo.text;
     let mut remaining = text.as_str();
     while !remaining.is_empty() {
         let line_text = take_prefix_by_width(remaining, inner_width.saturating_sub(2));
         if line_text.is_empty() {
-            // 1文字も収まらない極端なケース
+            // Not even one character fits.
             break;
         }
         lines.push(Line::from(Span::styled(

@@ -108,7 +108,6 @@ fn delete_task(number: usize) -> anyhow::Result<()> {
 }
 
 fn clear_tasks(force: bool) -> anyhow::Result<()> {
-    // 確認プロンプト（--force でスキップ）はCLI固有のため残す
     let mut confirmed_mtime = None;
     if !force {
         let (todos, mtime) = storage::load_todos()?;
